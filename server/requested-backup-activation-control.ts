@@ -252,10 +252,33 @@ export const reviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSucces
         'src/App.tsx',
       ],
     },
+    {
+      previousSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
+      targetSha: 'd7ca9d67f058cee45d1851736c61195c6cbc8f2e',
+      reviewedHeadSha: 'd361505207e78cd7e3a83f4f6e121940fcdc5fa8',
+      pullRequest: 131,
+      changedFiles: [
+        'deployment/approvals/stopped-main-successor-staff-dashboard-management.json',
+        'server/requested-backup-activation-control.ts',
+        'server/requested-backup-activation-security.test.mjs',
+      ],
+    },
+    {
+      previousSha: 'd7ca9d67f058cee45d1851736c61195c6cbc8f2e',
+      targetSha: '7ee75b35b373d81203c2cb376b395928723554e7',
+      reviewedHeadSha: '4330daa1f112dc93041f7066a9810ae841364d0e',
+      pullRequest: 132,
+      changedFiles: [
+        'server/my-timesheet-responsive.test.ts',
+        'server/staff-management-employee-parity.test.ts',
+        'src/App.tsx',
+        'src/styles.css',
+      ],
+    },
   ],
   registration: {
-    previousSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
-    evidencePath: 'deployment/approvals/stopped-main-successor-staff-dashboard-management.json',
+    previousSha: '7ee75b35b373d81203c2cb376b395928723554e7',
+    evidencePath: 'deployment/approvals/stopped-main-successor-staff-layout-final.json',
     implementationChangedFiles: [
       'server/requested-backup-activation-control.ts',
       'server/requested-backup-activation-security.test.mjs',

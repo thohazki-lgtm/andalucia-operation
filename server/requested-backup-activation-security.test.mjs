@@ -235,33 +235,33 @@ const stoppedMainSuccessorFixture = async () => {
 // identify itself without a circular merge hash or a broad future-source allowlist.
 {
   const transitions = reviewedStoppedMainSourceSuccessor.transitions
-  assert.deepEqual(transitions.map(value => value.pullRequest), [113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130])
+  assert.deepEqual(transitions.map(value => value.pullRequest), [113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132])
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions[0].targetSha), 'reviewed-transition')
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions.at(-1).targetSha), 'reviewed-successor')
   assert.deepEqual(transitions.at(-1), {
+    previousSha: 'd7ca9d67f058cee45d1851736c61195c6cbc8f2e',
+    targetSha: '7ee75b35b373d81203c2cb376b395928723554e7',
+    reviewedHeadSha: '4330daa1f112dc93041f7066a9810ae841364d0e',
+    pullRequest: 132,
+    changedFiles: ['server/my-timesheet-responsive.test.ts', 'server/staff-management-employee-parity.test.ts', 'src/App.tsx', 'src/styles.css'],
+  })
+  assert.deepEqual(transitions.at(-2), {
+    previousSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
+    targetSha: 'd7ca9d67f058cee45d1851736c61195c6cbc8f2e',
+    reviewedHeadSha: 'd361505207e78cd7e3a83f4f6e121940fcdc5fa8',
+    pullRequest: 131,
+    changedFiles: ['deployment/approvals/stopped-main-successor-staff-dashboard-management.json', 'server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
+  })
+  assert.deepEqual(transitions.at(-3), {
     previousSha: 'ed71adabc74a6aa117034c369754ada5925de392',
     targetSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
     reviewedHeadSha: '24a83aa082670805dd49f9b20ca44cabc32b49bf',
     pullRequest: 130,
     changedFiles: ['server/staff-management-employee-parity.test.ts', 'src/App.tsx'],
   })
-  assert.deepEqual(transitions.at(-2), {
-    previousSha: '22d35ce9a600264f4568830c9b54c913c84972ca',
-    targetSha: 'ed71adabc74a6aa117034c369754ada5925de392',
-    reviewedHeadSha: '4749e60b408494495427a3e63253649698fcbc80',
-    pullRequest: 129,
-    changedFiles: ['server/index.ts', 'server/staff-access-api-security.test.ts', 'server/staff-access-policy.test.ts', 'server/staff-access-policy.ts', 'server/staff-dashboard-parity.test.ts', 'src/App.tsx', 'src/domain.ts'],
-  })
-  assert.deepEqual(transitions.at(-3), {
-    previousSha: '8c729da6765d60975952e6076a20499bed539fc1',
-    targetSha: '22d35ce9a600264f4568830c9b54c913c84972ca',
-    reviewedHeadSha: '63bfa284a3b1dd3b8a2f545fc96645b2f8b18aad',
-    pullRequest: 128,
-    changedFiles: ['deployment/approvals/stopped-main-successor-roster-logo.json', 'server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
-  })
   assert.deepEqual(reviewedStoppedMainSourceSuccessor.registration, {
-    previousSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
-    evidencePath: 'deployment/approvals/stopped-main-successor-staff-dashboard-management.json',
+    previousSha: '7ee75b35b373d81203c2cb376b395928723554e7',
+    evidencePath: 'deployment/approvals/stopped-main-successor-staff-layout-final.json',
     implementationChangedFiles: ['server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
   })
   assert.equal([...transitions.flatMap(value => value.changedFiles), reviewedStoppedMainSourceSuccessor.registration.evidencePath].some(path => /(^|\/)(\.data|migrations?|backups?)(\/|$)/i.test(path)), false)
