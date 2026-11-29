@@ -235,29 +235,64 @@ const stoppedMainSuccessorFixture = async () => {
 // identify itself without a circular merge hash or a broad future-source allowlist.
 {
   const transitions = reviewedStoppedMainSourceSuccessor.transitions
-  assert.deepEqual(transitions.map(value => value.pullRequest), [113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127])
+  assert.deepEqual(transitions.map(value => value.pullRequest), [113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130])
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions[0].targetSha), 'reviewed-transition')
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions.at(-1).targetSha), 'reviewed-successor')
   assert.deepEqual(transitions.at(-1), {
-    previousSha: '91ac4164b2e64b7065aab198aa7257210fba8cee',
-    targetSha: '8c729da6765d60975952e6076a20499bed539fc1',
-    reviewedHeadSha: '49b53f4e1cbfac2baa9e726ed61229150a45575f',
-    pullRequest: 127,
-    changedFiles: ['public/andalucia-roster-wordmark.jpg', 'server/duty-roster-batch.test.ts', 'src/roster-pdf.ts'],
+    previousSha: 'ed71adabc74a6aa117034c369754ada5925de392',
+    targetSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
+    reviewedHeadSha: '24a83aa082670805dd49f9b20ca44cabc32b49bf',
+    pullRequest: 130,
+    changedFiles: ['server/staff-management-employee-parity.test.ts', 'src/App.tsx'],
   })
   assert.deepEqual(transitions.at(-2), {
-    previousSha: '1adee4602d412b01017871839e5e59ebcd921c62',
-    targetSha: '91ac4164b2e64b7065aab198aa7257210fba8cee',
-    reviewedHeadSha: 'c30b53c1a4230e9f8782a1be9c514708bed8c485',
-    pullRequest: 126,
-    changedFiles: ['docs/rosters/Andalucia-Duty-Roster-2026-11-29-to-2026-12-05.pdf'],
+    previousSha: '22d35ce9a600264f4568830c9b54c913c84972ca',
+    targetSha: 'ed71adabc74a6aa117034c369754ada5925de392',
+    reviewedHeadSha: '4749e60b408494495427a3e63253649698fcbc80',
+    pullRequest: 129,
+    changedFiles: ['server/index.ts', 'server/staff-access-api-security.test.ts', 'server/staff-access-policy.test.ts', 'server/staff-access-policy.ts', 'server/staff-dashboard-parity.test.ts', 'src/App.tsx', 'src/domain.ts'],
+  })
+  assert.deepEqual(transitions.at(-3), {
+    previousSha: '8c729da6765d60975952e6076a20499bed539fc1',
+    targetSha: '22d35ce9a600264f4568830c9b54c913c84972ca',
+    reviewedHeadSha: '63bfa284a3b1dd3b8a2f545fc96645b2f8b18aad',
+    pullRequest: 128,
+    changedFiles: ['deployment/approvals/stopped-main-successor-roster-logo.json', 'server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
   })
   assert.deepEqual(reviewedStoppedMainSourceSuccessor.registration, {
-    previousSha: '8c729da6765d60975952e6076a20499bed539fc1',
-    evidencePath: 'deployment/approvals/stopped-main-successor-roster-logo.json',
+    previousSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
+    evidencePath: 'deployment/approvals/stopped-main-successor-staff-dashboard-management.json',
     implementationChangedFiles: ['server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
   })
   assert.equal([...transitions.flatMap(value => value.changedFiles), reviewedStoppedMainSourceSuccessor.registration.evidencePath].some(path => /(^|\/)(\.data|migrations?|backups?)(\/|$)/i.test(path)), false)
+}
+
+// A reviewed branch may be based on the reviewed head behind the preceding merge
+// commit when both commits have the exact same tree. Any intervening tree change
+// remains rejected, so this cannot authorize a widened or unrelated transition.
+{
+  const root = await mkdtemp(join(tmpdir(), 'andalucia-equivalent-tree-successor-'))
+  const fixtureGit = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
+  fixtureGit('init', '--initial-branch=main'); fixtureGit('config', 'user.name', 'Test'); fixtureGit('config', 'user.email', 'test@example.com')
+  await writeFile(join(root, 'base.txt'), 'base'); fixtureGit('add', '.'); fixtureGit('commit', '-m', 'recovery')
+  const recoverySha = fixtureGit('rev-parse', 'HEAD').toLowerCase()
+  fixtureGit('checkout', '-b', 'first-review'); await writeFile(join(root, 'first.txt'), 'first'); fixtureGit('add', '.'); fixtureGit('commit', '-m', 'first review')
+  const firstReviewedHead = fixtureGit('rev-parse', 'HEAD').toLowerCase()
+  fixtureGit('checkout', 'main'); fixtureGit('merge', '--no-ff', 'first-review', '-m', 'Merge pull request #1 from test/first-review')
+  const firstTarget = fixtureGit('rev-parse', 'HEAD').toLowerCase()
+  fixtureGit('checkout', '-b', 'second-review', firstReviewedHead); await writeFile(join(root, 'second.txt'), 'second'); fixtureGit('add', '.'); fixtureGit('commit', '-m', 'second review')
+  const secondReviewedHead = fixtureGit('rev-parse', 'HEAD').toLowerCase()
+  fixtureGit('checkout', 'main'); fixtureGit('merge', '--no-ff', 'second-review', '-m', 'Merge pull request #2 from test/second-review')
+  const secondTarget = fixtureGit('rev-parse', 'HEAD').toLowerCase()
+  const reviewed = { recoverySha, transitions: [
+    { previousSha: recoverySha, targetSha: firstTarget, reviewedHeadSha: firstReviewedHead, pullRequest: 1, changedFiles: ['first.txt'] },
+    { previousSha: firstTarget, targetSha: secondTarget, reviewedHeadSha: secondReviewedHead, pullRequest: 2, changedFiles: ['second.txt'] },
+  ] }
+  assert.equal(assertReviewedStoppedMainSourceSuccessor(root, recoverySha, secondTarget, reviewed), 'reviewed-successor')
+  fixtureGit('checkout', '-b', 'altered-main', firstTarget); await writeFile(join(root, 'unrelated.txt'), 'unrelated'); fixtureGit('add', '.'); fixtureGit('commit', '-m', 'unrelated main change')
+  const alteredPrevious = fixtureGit('rev-parse', 'HEAD').toLowerCase()
+  const altered = structuredClone(reviewed); altered.transitions[1].previousSha = alteredPrevious
+  assert.throws(() => assertReviewedStoppedMainSourceSuccessor(root, recoverySha, secondTarget, altered), /STOPPED_MAIN_ACTIVATION_SOURCE_SUCCESSOR_INVALID/)
 }
 
 // A reviewed implementation plus one evidence-only child commit can authorize its
