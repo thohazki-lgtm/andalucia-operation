@@ -67,7 +67,7 @@ function datePages(input: RosterPdfInput): PageDate[][] {
   return pages.length ? pages : [Array(7).fill(null)]
 }
 
-function buildPage(input: RosterPdfInput, pageDates: PageDate[], pageIndex: number, pageCount: number) {
+function buildPage(input: RosterPdfInput, pageDates: PageDate[], pageIndex: number, pageCount: number, hasLogo: boolean) {
   const pageWidth = 842
   const pageHeight = 595
   const margin = 24
@@ -91,10 +91,9 @@ function buildPage(input: RosterPdfInput, pageDates: PageDate[], pageIndex: numb
   let stream = ''
 
   stream += rect(0, pageHeight - mastheadHeight, pageWidth, mastheadHeight, NAVY, NAVY)
-  stream += roundedRect(margin, pageHeight - 57, 32, 32, 16, NAVY, ACCENT)
-  stream += centeredText('A', margin, pageHeight - 48, 32, 20, true, ACCENT)
-  stream += text('ANDALUCIA OPERATION', margin + 44, pageHeight - 39, 17, true, [1, 1, 1])
-  stream += text(`${input.view.toUpperCase()} DUTY ROSTER`, margin + 44, pageHeight - 57, 8, true, ACCENT)
+  if (hasLogo) stream += `q 170 0 0 33 ${margin} ${pageHeight - 57} cm /Im1 Do Q\n`
+  else stream += text('ANDALUCIA', margin, pageHeight - 43, 17, true, [1, 1, 1])
+  stream += text(`${input.view.toUpperCase()} DUTY ROSTER`, margin, pageHeight - 70, 8, true, ACCENT)
   stream += text(`${longDate(input.start)} - ${longDate(input.end)}`, pageWidth - 220, pageHeight - 40, 8.5, true, [1, 1, 1])
   if (pageCount > 1) stream += text(`WEEK ${pageIndex + 1} OF ${pageCount}  |  ${shortDate(pageStart)} - ${shortDate(pageEnd)}`, pageWidth - 220, pageHeight - 57, 7, true, ACCENT)
 
@@ -174,13 +173,15 @@ function buildPage(input: RosterPdfInput, pageDates: PageDate[], pageIndex: numb
   return stream
 }
 
-export function buildRosterPdf(input: RosterPdfInput): Uint8Array {
+export function buildRosterPdf(input: RosterPdfInput, logoJpeg?: Uint8Array): Uint8Array {
   const pageWidth = 842
   const pageHeight = 595
   const pages = datePages(input)
-  const streams = pages.map((dates, index) => buildPage(input, dates, index, pages.length))
+  const hasLogo = Boolean(logoJpeg?.byteLength)
+  const streams = pages.map((dates, index) => buildPage(input, dates, index, pages.length, hasLogo))
   const regularFontId = 3 + streams.length * 2
   const boldFontId = regularFontId + 1
+  const logoImageId = hasLogo ? boldFontId + 1 : null
   const pageIds = streams.map((_, index) => 3 + index * 2)
   const objects: string[] = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -188,11 +189,16 @@ export function buildRosterPdf(input: RosterPdfInput): Uint8Array {
   ]
   streams.forEach((stream, index) => {
     const contentId = 4 + index * 2
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 ${regularFontId} 0 R /F2 ${boldFontId} 0 R >> >> /Contents ${contentId} 0 R >>`)
+    const imageResource = logoImageId ? ` /XObject << /Im1 ${logoImageId} 0 R >>` : ''
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 ${regularFontId} 0 R /F2 ${boldFontId} 0 R >>${imageResource} >> /Contents ${contentId} 0 R >>`)
     objects.push(`<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}endstream`)
   })
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>')
+  if (hasLogo && logoJpeg) {
+    const imageHex = `${Array.from(logoJpeg, byte => byte.toString(16).padStart(2, '0')).join('')}>`
+    objects.push(`<< /Type /XObject /Subtype /Image /Width 1050 /Height 200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${imageHex.length} >>\nstream\n${imageHex}\nendstream`)
+  }
 
   let output = '%PDF-1.4\n%ANDALUCIA\n'
   const offsets: number[] = [0]
@@ -208,7 +214,11 @@ export function buildRosterPdf(input: RosterPdfInput): Uint8Array {
 }
 
 export async function shareOrDownloadRosterPdf(input: RosterPdfInput) {
-  const bytes = buildRosterPdf(input)
+  const logoResponse = await fetch('/andalucia-roster-wordmark.jpg', { cache: 'force-cache' })
+  if (!logoResponse.ok) throw new Error('ROSTER_PDF_LOGO_UNAVAILABLE')
+  const logoJpeg = new Uint8Array(await logoResponse.arrayBuffer())
+  if (!logoJpeg.byteLength) throw new Error('ROSTER_PDF_LOGO_UNAVAILABLE')
+  const bytes = buildRosterPdf(input, logoJpeg)
   const filename = `Andalucia-Duty-Roster-${input.start}-to-${input.end}.pdf`
   const buffer = new ArrayBuffer(bytes.byteLength); new Uint8Array(buffer).set(bytes)
   const file = new File([buffer], filename, { type: 'application/pdf' })
