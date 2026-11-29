@@ -372,6 +372,17 @@ export interface EmployeeAccessSnapshot {
   self: Staff
   directory: Staff[]
   roster: RosterEntry[]
+  dashboard: {
+    staff: Staff[]
+    roster: RosterEntry[]
+    training: TrainingSession[]
+    dutyOptions: ConfigOption[]
+    employmentStatuses: ConfigOption[]
+    positions: ConfigOption[]
+    bookingStatuses: ConfigOption[]
+    occasionTypes: ConfigOption[]
+    maintenanceStatuses: ConfigOption[]
+  }
   leave: EmployeeLeaveView
   training: TrainingSession[]
   bookings: BookingRecord[]

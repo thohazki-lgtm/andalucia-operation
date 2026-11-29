@@ -18,6 +18,10 @@ export function employeeTraining(records: TrainingSession[], staffId: string): T
   return records.filter(record => record.active && (!record.attendees.length || record.attendees.some(attendee => attendee.staffId === staffId))).map(record => ({ ...record, attendees: record.attendees.filter(attendee => attendee.staffId === staffId), sourceData: null, createdBy: undefined, updatedBy: undefined }))
 }
 
+export function employeeDashboardTraining(records: TrainingSession[]): TrainingSession[] {
+  return records.filter(record => record.active).map(record => ({ ...record, attendees: [], sourceData: null, createdBy: undefined, updatedBy: undefined }))
+}
+
 export function employeeMaintenance(records: MaintenanceRecord[], staffId: string): MaintenanceRecord[] {
   return records.map(record => ({ ...record, notes: record.reportedByStaffId === staffId ? record.notes : '', reportedBy: record.reportedByStaffId === staffId ? record.reportedBy : null, reporterNameSnapshot: record.reportedByStaffId === staffId ? record.reporterNameSnapshot : null, reporterNumberSnapshot: record.reportedByStaffId === staffId ? record.reporterNumberSnapshot : null, completedByUserId: null, completedByNameSnapshot: null, createdBy: undefined, updatedBy: undefined }))
 }

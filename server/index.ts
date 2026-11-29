@@ -29,7 +29,7 @@ import { requireOwnWorkforcePermission } from './workforce-authorization.js'
 import { assertTrustedOrigin, AuthError, AuthService, clearSessionCookie, LoginAttemptLimiter, parseSessionToken, requireAuthenticatedUser, sessionCookie } from './auth-service.js'
 import { auditActorLabel, AuthorizationError, AuthorizationService } from './authorization-service.js'
 import type { AttendanceRecord, AuthorizationPermissionKey, BookingImportReviewChanges, BookingImportReviewDecision, BookingRecord, ChargeableCorrectionRequest, ChargeableWriteRequest, ConfigOption, EmployeeAccessSnapshot, EntitlementPolicy, FinancialPreviewExternalAllocation, GuestOccasionRecord, MaintenanceRecord, PlannedLeaveWriteInput, PublicHoliday, ReportManagerSummary, ReportPeriodType, Staff, StaffEntitlementUpdate, StaffMembershipBaselineSelection, StaffYearlyEntitlementDraft, StaffYearlyEntitlementWrite, TimesheetDayInput, TrainingCompletionInput, TrainingDefaults, TrainingImportDecision, TrainingImportPreview, TrainingOperationalStatus, TrainingSession, WalkInBookingInput, WineSpiritSaleInput, WineSpiritSaleWriteRequest } from '../src/domain.js'
-import { employeeBookings, employeeDirectory, employeeMaintenance, employeeOccasions, employeeReport, employeeTraining } from './staff-access-policy.js'
+import { employeeBookings, employeeDashboardTraining, employeeDirectory, employeeMaintenance, employeeOccasions, employeeReport, employeeTraining } from './staff-access-policy.js'
 import { ACTIVITY_PROGRAM_PARSER_VERSION, parseActivityProgramPdf } from './activity-program-parser.js'
 import { analyzeBookingCandidates, reconcileAnalyzedBookingCovers } from './booking-intelligence-engine.js'
 import { parseTrainingCalendar } from './training-calendar-parser.js'
@@ -246,16 +246,18 @@ const server = createServer(async (request, response) => {
       const date = url.searchParams.get('date') || serviceDate(); const month = url.searchParams.get('month') || date.slice(0, 7)
       if (!validCalendarDate(date) || !/^\d{4}-\d{2}$/.test(month)) return send(response, 400, { message: 'Select a valid staff access date and month.' })
       const year = Number(date.slice(0, 4)); const [weekStart, weekEnd] = rosterWeekRange(date)
-      const [allStaff, roster, balance, booked, history, sessions, bookingRecords, occasionRecords, maintenanceRecords, report, billTips] = await Promise.all([
+      const [allStaff, roster, balance, booked, history, sessions, bookingRecords, occasionRecords, maintenanceRecords, report, billTips, staffConfiguration, bookingConfiguration, occasionConfiguration, maintenanceConfiguration] = await Promise.all([
         repository.list(), operations.roster(date, date), repository.entitlementBalance(context.principal.staffId!, year, weekStart, weekEnd),
         plannedLeave.list(context.outlet.id, `${year}-01-01`, `${year}-12-31`, context.principal.staffId!, true), repository.leaveRecords(`${year}-01-01`, `${year}-12-31`, context.principal.staffId!),
         trainingR2.list(), bookings.list(date), occasions.list(date, context.outlet.scopeKey), maintenance.list(context.outlet.id), reporting.report('today', date, date),
-        billTipWorkflow.state(month, { id: context.outlet.id, key: context.outlet.scopeKey, name: context.outlet.displayName })
+        billTipWorkflow.state(month, { id: context.outlet.id, key: context.outlet.scopeKey, name: context.outlet.displayName }),
+        repository.configuration(), bookings.configuration(), occasions.configuration(), maintenance.configuration()
       ])
       const self = allStaff.find(person => person.id === context.principal.staffId)
       if (!self) throw new AuthorizationError('FORBIDDEN', 'The linked Staff profile is unavailable.')
       const allocation = billTips.currentFinalized?.staff.find(item => item.staffId === context.principal.staffId)
-      const payload: EmployeeAccessSnapshot = { self, directory: employeeDirectory(allStaff, self.id), roster: roster.filter(item => item.staffId === self.id), leave: { balance, booked, history }, training: employeeTraining(sessions, self.id), bookings: employeeBookings(bookingRecords), occasions: employeeOccasions(occasionRecords), earnings: { month, status: allocation ? 'finalized' : 'not_finalized', amount: allocation?.finalAmount || '0.00', eligibleDays: allocation?.eligibleDays || 0, designation: allocation?.designation || self.position }, maintenance: employeeMaintenance(maintenanceRecords, self.id), report: employeeReport(report, self.id) }
+      const safeDirectory = employeeDirectory(allStaff, self.id)
+      const payload: EmployeeAccessSnapshot = { self, directory: safeDirectory, roster: roster.filter(item => item.staffId === self.id), dashboard: { staff: safeDirectory, roster, training: employeeDashboardTraining(sessions), dutyOptions: staffConfiguration.dutyCodes, employmentStatuses: staffConfiguration.employmentStatuses, positions: staffConfiguration.positions, bookingStatuses: bookingConfiguration.statuses, occasionTypes: occasionConfiguration.types, maintenanceStatuses: maintenanceConfiguration.statuses }, leave: { balance, booked, history }, training: employeeTraining(sessions, self.id), bookings: employeeBookings(bookingRecords), occasions: employeeOccasions(occasionRecords), earnings: { month, status: allocation ? 'finalized' : 'not_finalized', amount: allocation?.finalAmount || '0.00', eligibleDays: allocation?.eligibleDays || 0, designation: allocation?.designation || self.position }, maintenance: employeeMaintenance(maintenanceRecords, self.id), report: employeeReport(report, self.id) }
       return send(response, 200, payload, { 'Cache-Control': 'no-store' })
     }
     if (request.method === 'GET' && url.pathname === '/api/staff') { await authorizedStaffContext(request); return send(response, 200, await repository.list(), { 'Cache-Control': 'no-store' }) }
