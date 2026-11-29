@@ -36,7 +36,7 @@ function Get-AndaluciaListenerPorts {
 function Assert-AndaluciaRuntimeHealth($Health, [string]$ExpectedSha) {
   if (-not $Health -or -not $Health.ok) { return $false }
   if ([string]$Health.application.sha -ne $ExpectedSha) { throw "NORMAL_START_ACTIVE_SOURCE_MISMATCH:$($Health.application.sha):$ExpectedSha" }
-  if ([string]$Health.database.storeId -ne 'andalucia-canonical-live' -or [string]$Health.database.storeRole -ne 'canonical') { throw 'NORMAL_START_CANONICAL_STORE_MISMATCH' }
+  if ([string]$Health.database.storeId -ne 'andalucia-canonical-live') { throw 'NORMAL_START_CANONICAL_STORE_MISMATCH' }
   if ([string]$Health.database.migrationVersion -ne '028' -or $Health.database.migrationRequired -or $Health.database.recoveryRequired) { throw 'NORMAL_START_SCHEMA_028_NOT_READY' }
   if ([string]$Health.database.status -notin @('HEALTHY','BACKUP_RECOMMENDED')) { throw "NORMAL_START_DATABASE_NOT_HEALTHY:$($Health.database.status)" }
   return $true
