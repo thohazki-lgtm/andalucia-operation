@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { createDisposableDevelopmentStore } from './test-store-fixture.js'
 import { StaffRepository } from './staff-repository.js'
 import { OperationsRepository } from './operations-repository.js'
@@ -41,10 +42,14 @@ try {
   const pdfDates = ['2026-10-18', '2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24']
   const pdfDuty = { ...duties[0], metadata: { ...duties[0].metadata, displayCode: 'TL | A' } }
   const pdfRoster = pdfDates.map((date, index) => ({ ...saved[0], id: `pdf-${index}`, date, dutyCode: pdfDuty.value }))
-  const pdf = buildRosterPdf({ view: 'Weekly', start: pdfDates[0], end: pdfDates.at(-1)!, dates: pdfDates, staff, roster: pdfRoster, dutyOptions: [pdfDuty, ...configuration.dutyCodes.filter(option => option.id !== pdfDuty.id)] })
+  const logoJpeg = new Uint8Array(await readFile(new URL('../public/andalucia-roster-wordmark.jpg', import.meta.url)))
+  const pdf = buildRosterPdf({ view: 'Weekly', start: pdfDates[0], end: pdfDates.at(-1)!, dates: pdfDates, staff, roster: pdfRoster, dutyOptions: [pdfDuty, ...configuration.dutyCodes.filter(option => option.id !== pdfDuty.id)] }, logoJpeg)
   const pdfText = new TextDecoder().decode(pdf)
   assert.ok(pdfText.startsWith('%PDF-1.4'))
   assert.match(pdfText, /WEEKLY DUTY ROSTER/)
+  assert.match(pdfText, /\/Im1 Do/, 'the PDF masthead must render the approved ANDALUCIA wordmark image')
+  assert.match(pdfText, /\/Filter \[\/ASCIIHexDecode \/DCTDecode\]/, 'the wordmark must be embedded in the private local PDF')
+  assert.doesNotMatch(pdfText, /\(A\).*20 Tf/, 'the legacy circular A placeholder must not remain')
   assert.match(pdfText, new RegExp(staff[0].number))
   assert.match(pdfText, /Sunday/)
   assert.match(pdfText, /Saturday/)
@@ -58,7 +63,7 @@ try {
   assert.ok(pdf.byteLength > 1500)
 
   const monthDates = Array.from({ length: 31 }, (_, index) => `2026-10-${String(index + 1).padStart(2, '0')}`)
-  const monthlyPdf = new TextDecoder().decode(buildRosterPdf({ view: 'Monthly', start: monthDates[0], end: monthDates.at(-1)!, dates: monthDates, staff, roster: pdfRoster, dutyOptions: [pdfDuty, ...configuration.dutyCodes.filter(option => option.id !== pdfDuty.id)] }))
+  const monthlyPdf = new TextDecoder().decode(buildRosterPdf({ view: 'Monthly', start: monthDates[0], end: monthDates.at(-1)!, dates: monthDates, staff, roster: pdfRoster, dutyOptions: [pdfDuty, ...configuration.dutyCodes.filter(option => option.id !== pdfDuty.id)] }, logoJpeg))
   assert.match(monthlyPdf, /MONTHLY DUTY ROSTER/)
   assert.match(monthlyPdf, /\/Count 5/)
   assert.match(monthlyPdf, /WEEK 5 OF 5/)
