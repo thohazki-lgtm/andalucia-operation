@@ -216,10 +216,46 @@ export const reviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSucces
         'src/roster-pdf.ts',
       ],
     },
+    {
+      previousSha: '8c729da6765d60975952e6076a20499bed539fc1',
+      targetSha: '22d35ce9a600264f4568830c9b54c913c84972ca',
+      reviewedHeadSha: '63bfa284a3b1dd3b8a2f545fc96645b2f8b18aad',
+      pullRequest: 128,
+      changedFiles: [
+        'deployment/approvals/stopped-main-successor-roster-logo.json',
+        'server/requested-backup-activation-control.ts',
+        'server/requested-backup-activation-security.test.mjs',
+      ],
+    },
+    {
+      previousSha: '22d35ce9a600264f4568830c9b54c913c84972ca',
+      targetSha: 'ed71adabc74a6aa117034c369754ada5925de392',
+      reviewedHeadSha: '4749e60b408494495427a3e63253649698fcbc80',
+      pullRequest: 129,
+      changedFiles: [
+        'server/index.ts',
+        'server/staff-access-api-security.test.ts',
+        'server/staff-access-policy.test.ts',
+        'server/staff-access-policy.ts',
+        'server/staff-dashboard-parity.test.ts',
+        'src/App.tsx',
+        'src/domain.ts',
+      ],
+    },
+    {
+      previousSha: 'ed71adabc74a6aa117034c369754ada5925de392',
+      targetSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
+      reviewedHeadSha: '24a83aa082670805dd49f9b20ca44cabc32b49bf',
+      pullRequest: 130,
+      changedFiles: [
+        'server/staff-management-employee-parity.test.ts',
+        'src/App.tsx',
+      ],
+    },
   ],
   registration: {
-    previousSha: '8c729da6765d60975952e6076a20499bed539fc1',
-    evidencePath: 'deployment/approvals/stopped-main-successor-roster-logo.json',
+    previousSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
+    evidencePath: 'deployment/approvals/stopped-main-successor-staff-dashboard-management.json',
     implementationChangedFiles: [
       'server/requested-backup-activation-control.ts',
       'server/requested-backup-activation-security.test.mjs',
@@ -236,6 +272,18 @@ export const assertReviewedStoppedMainSourceSuccessor = (
   if (recoverySourceSha === approvedSourceSha) return 'exact' as const
   if (recoverySourceSha !== reviewed.recoverySha) fail('STOPPED_MAIN_ACTIVATION_SOURCE_SUCCESSOR_INVALID')
   const assertAncestry = (previous: string, target: string) => { try { execFileSync('git', ['-C', projectRoot, 'merge-base', '--is-ancestor', previous, target], { stdio: 'ignore' }) } catch { fail('STOPPED_MAIN_ACTIVATION_SOURCE_SUCCESSOR_INVALID') } }
+  const reviewedBase = (previous: string, reviewedHead: string) => {
+    try {
+      execFileSync('git', ['-C', projectRoot, 'merge-base', '--is-ancestor', previous, reviewedHead], { stdio: 'ignore' })
+      return previous
+    } catch {
+      const base = git(projectRoot, 'merge-base', previous, reviewedHead)
+      assertAncestry(base, previous)
+      assertAncestry(base, reviewedHead)
+      if (git(projectRoot, 'rev-parse', `${base}^{tree}`) !== git(projectRoot, 'rev-parse', `${previous}^{tree}`)) fail('STOPPED_MAIN_ACTIVATION_SOURCE_SUCCESSOR_INVALID')
+      return base
+    }
+  }
   const assertExactChangedFiles = (previous: string, target: string, expected: readonly string[]) => {
     const changed = execFileSync('git', ['-C', projectRoot, 'diff', '--name-only', `${previous}..${target}`], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean)
     const allowed = new Set(expected)
@@ -245,14 +293,14 @@ export const assertReviewedStoppedMainSourceSuccessor = (
   for (let index = 0; index < reviewed.transitions.length; index += 1) {
     const transition = reviewed.transitions[index]
     if (transition.previousSha !== previous || !Number.isSafeInteger(transition.pullRequest) || transition.pullRequest < 1) fail('STOPPED_MAIN_ACTIVATION_SOURCE_SUCCESSOR_INVALID')
-    assertAncestry(transition.previousSha, transition.reviewedHeadSha)
+    const reviewBaseSha = reviewedBase(transition.previousSha, transition.reviewedHeadSha)
     assertAncestry(transition.previousSha, transition.targetSha)
     const parents = git(projectRoot, 'rev-list', '--parents', '-n', '1', transition.targetSha).split(/\s+/)
     if (parents.length !== 3 || parents[0] !== transition.targetSha || parents[1] !== transition.previousSha || parents[2] !== transition.reviewedHeadSha) fail('STOPPED_MAIN_ACTIVATION_SOURCE_SUCCESSOR_INVALID')
     const targetTree = git(projectRoot, 'rev-parse', `${transition.targetSha}^{tree}`)
     const reviewedTree = git(projectRoot, 'rev-parse', `${transition.reviewedHeadSha}^{tree}`)
     if (targetTree !== reviewedTree) fail('STOPPED_MAIN_ACTIVATION_SOURCE_SUCCESSOR_INVALID')
-    assertExactChangedFiles(transition.previousSha, transition.reviewedHeadSha, transition.changedFiles)
+    assertExactChangedFiles(reviewBaseSha, transition.reviewedHeadSha, transition.changedFiles)
     assertExactChangedFiles(transition.previousSha, transition.targetSha, transition.changedFiles)
     previous = transition.targetSha
     if (approvedSourceSha === previous) return index === 0 ? 'reviewed-transition' as const : 'reviewed-successor' as const
