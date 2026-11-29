@@ -162,10 +162,64 @@ export const reviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSucces
         'server/migration-tooling.test.ts',
       ],
     },
+    {
+      previousSha: '0681451ebcad75866338d4d0d8793f2f2f407661',
+      targetSha: '821270a95dbcdc1a640037c521b3a3f411fe9aee',
+      reviewedHeadSha: '848055d5a4bfe1793302b8cbce280da7710417c2',
+      pullRequest: 123,
+      changedFiles: [
+        'deployment/approvals/stopped-main-successor-migration-009.json',
+        'server/requested-backup-activation-control.ts',
+        'server/requested-backup-activation-security.test.mjs',
+      ],
+    },
+    {
+      previousSha: '821270a95dbcdc1a640037c521b3a3f411fe9aee',
+      targetSha: '29295aeb360a65b38450ad2f83f44101ba9d063e',
+      reviewedHeadSha: '2e6317862f3c1e16cecd662966d0c75096f61cbe',
+      pullRequest: 124,
+      changedFiles: [
+        'deployment/windows/Install-AndaluciaDatabaseScheduler.ps1',
+        'deployment/windows/Start-AndaluciaNormalRuntime.ps1',
+        'deployment/windows/Start-AndaluciaOperation.cmd',
+        'package.json',
+        'server/normal-startup-mode-security.test.mjs',
+      ],
+    },
+    {
+      previousSha: '29295aeb360a65b38450ad2f83f44101ba9d063e',
+      targetSha: '1adee4602d412b01017871839e5e59ebcd921c62',
+      reviewedHeadSha: 'b69a4f4b3e1591ca7c13c1397c2094c4db8674ea',
+      pullRequest: 125,
+      changedFiles: [
+        'deployment/windows/Start-AndaluciaNormalRuntime.ps1',
+        'server/normal-startup-mode-security.test.mjs',
+      ],
+    },
+    {
+      previousSha: '1adee4602d412b01017871839e5e59ebcd921c62',
+      targetSha: '91ac4164b2e64b7065aab198aa7257210fba8cee',
+      reviewedHeadSha: 'c30b53c1a4230e9f8782a1be9c514708bed8c485',
+      pullRequest: 126,
+      changedFiles: [
+        'docs/rosters/Andalucia-Duty-Roster-2026-11-29-to-2026-12-05.pdf',
+      ],
+    },
+    {
+      previousSha: '91ac4164b2e64b7065aab198aa7257210fba8cee',
+      targetSha: '8c729da6765d60975952e6076a20499bed539fc1',
+      reviewedHeadSha: '49b53f4e1cbfac2baa9e726ed61229150a45575f',
+      pullRequest: 127,
+      changedFiles: [
+        'public/andalucia-roster-wordmark.jpg',
+        'server/duty-roster-batch.test.ts',
+        'src/roster-pdf.ts',
+      ],
+    },
   ],
   registration: {
-    previousSha: '0681451ebcad75866338d4d0d8793f2f2f407661',
-    evidencePath: 'deployment/approvals/stopped-main-successor-migration-009.json',
+    previousSha: '8c729da6765d60975952e6076a20499bed539fc1',
+    evidencePath: 'deployment/approvals/stopped-main-successor-roster-logo.json',
     implementationChangedFiles: [
       'server/requested-backup-activation-control.ts',
       'server/requested-backup-activation-security.test.mjs',
