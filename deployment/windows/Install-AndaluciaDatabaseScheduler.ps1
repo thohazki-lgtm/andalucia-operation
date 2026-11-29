@@ -15,6 +15,7 @@ $shutdownScript = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\wind
 $shutdownSignalScript = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\Signal-AndaluciaWindowsShutdown.cmd'))
 $shutdownServiceInstaller = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\Install-AndaluciaWindowsShutdownService.ps1'))
 $sourceResolver = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\Resolve-AndaluciaApprovedSource.ps1'))
+$normalStartupCommand = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\Start-AndaluciaOperation.cmd'))
 $exportRoot = Join-Path $projectRoot '.backups\.db2\scheduler\task-exports'
 $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $runtimeName = 'ANDALUCIA OPERATION - Guarded Application'
@@ -87,7 +88,7 @@ function Set-RuntimeTaskHardTerminateProtection {
   $folder.RegisterTaskDefinition($runtimeName, $definition, $taskCreateOrUpdate, $currentUser, $null, $taskLogonInteractiveToken, $null) | Out-Null
 }
 
-foreach ($path in @($jobScript, $runtimeScript, $shutdownScript, $shutdownSignalScript, $shutdownServiceInstaller, $sourceResolver)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "SCHEDULER_SCRIPT_MISSING:$path" } }
+foreach ($path in @($jobScript, $runtimeScript, $shutdownScript, $shutdownSignalScript, $shutdownServiceInstaller, $sourceResolver,$normalStartupCommand)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "SCHEDULER_SCRIPT_MISSING:$path" } }
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot '.data\postgres\PG_VERSION') -PathType Leaf)) { throw 'ANDALUCIA_CANONICAL_STORE_MISSING' }
 $approvedSource = Assert-ApprovedCheckout
 if ($ApprovedSha -and $approvedSource.Sha -ne $ApprovedSha.ToLowerInvariant()) { throw "SCHEDULER_APPROVED_SOURCE_SHA_MISMATCH:$($approvedSource.Sha):$($ApprovedSha.ToLowerInvariant())" }
@@ -97,7 +98,8 @@ $runtimeSource = Initialize-ApprovedRuntimeSource -ApprovedSha $approvedSource.S
 $runtimeScript = Join-Path $runtimeSourceRoot 'deployment\windows\Start-AndaluciaGuardedApplication.ps1'
 $runtimeJobScript = Join-Path $runtimeSourceRoot 'deployment\windows\Invoke-AndaluciaDatabaseJob.ps1'
 $runtimeShutdownServiceInstaller = Join-Path $runtimeSourceRoot 'deployment\windows\Install-AndaluciaWindowsShutdownService.ps1'
-foreach ($path in @($runtimeScript,$runtimeJobScript,$runtimeShutdownServiceInstaller)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "RUNTIME_SOURCE_SCRIPT_MISSING:$path" } }
+$runtimeNormalStartupCommand = Join-Path $runtimeSourceRoot 'deployment\windows\Start-AndaluciaOperation.cmd'
+foreach ($path in @($runtimeScript,$runtimeJobScript,$runtimeShutdownServiceInstaller,$runtimeNormalStartupCommand)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "RUNTIME_SOURCE_SCRIPT_MISSING:$path" } }
 
 $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
 $commonSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
@@ -118,6 +120,18 @@ Register-ScheduledTask -TaskName $rehearsalName -Action $rehearsalAction -Trigge
 Set-RuntimeTaskHardTerminateProtection
 Assert-RuntimeTaskSafety
 & $runtimeShutdownServiceInstaller -SourceRoot $runtimeSourceRoot -CanonicalProjectRoot $projectRoot
+
+$programsRoot = [Environment]::GetFolderPath('Programs')
+$shortcutRoot = Join-Path $programsRoot 'ANDALUCIA OPERATION'
+$shortcutPath = Join-Path $shortcutRoot 'Start ANDALUCIA OPERATION.lnk'
+New-Item -ItemType Directory -Path $shortcutRoot -Force | Out-Null
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut($shortcutPath)
+$shortcut.TargetPath = $commandPrompt
+$shortcut.Arguments = ('/c ""{0}" "{1}""' -f $runtimeNormalStartupCommand,$projectRoot)
+$shortcut.WorkingDirectory = $runtimeSourceRoot
+$shortcut.Description = 'Start the unchanged approved ANDALUCÍA OPERATION runtime without deployment or recovery authorization.'
+$shortcut.Save()
 
 New-Item -ItemType Directory -Path $exportRoot -Force | Out-Null
 foreach ($name in @($runtimeName,$dailyName,$rehearsalName)) {
