@@ -235,33 +235,26 @@ const stoppedMainSuccessorFixture = async () => {
 // identify itself without a circular merge hash or a broad future-source allowlist.
 {
   const transitions = reviewedStoppedMainSourceSuccessor.transitions
-  assert.deepEqual(transitions.map(value => value.pullRequest), [113, 114, 115, 116, 117, 118, 119, 120, 121, 122])
+  assert.deepEqual(transitions.map(value => value.pullRequest), [113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127])
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions[0].targetSha), 'reviewed-transition')
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions.at(-1).targetSha), 'reviewed-successor')
-  assert.deepEqual(transitions.at(-2), {
-    previousSha: '2f0a5b6eff7b7ba79e9c49e80635a14751b672d7',
-    targetSha: 'a90eb5ff6706b49f65f6b4baf9d9ec6772d6515a',
-    reviewedHeadSha: '9955a1317410a3076ffa94749266b9efadf651e5',
-    pullRequest: 121,
-    changedFiles: ['deployment/approvals/stopped-main-successor-staff-phase2.json', 'server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
-  })
   assert.deepEqual(transitions.at(-1), {
-    previousSha: 'a90eb5ff6706b49f65f6b4baf9d9ec6772d6515a',
-    targetSha: '0681451ebcad75866338d4d0d8793f2f2f407661',
-    reviewedHeadSha: '64898f2eac554b72c6df9fc2bc9ad4ab3b707cad',
-    pullRequest: 122,
-    changedFiles: ['server/migration-store.ts', 'server/migration-tooling.test.ts'],
+    previousSha: '91ac4164b2e64b7065aab198aa7257210fba8cee',
+    targetSha: '8c729da6765d60975952e6076a20499bed539fc1',
+    reviewedHeadSha: '49b53f4e1cbfac2baa9e726ed61229150a45575f',
+    pullRequest: 127,
+    changedFiles: ['public/andalucia-roster-wordmark.jpg', 'server/duty-roster-batch.test.ts', 'src/roster-pdf.ts'],
   })
-  assert.deepEqual(transitions.at(-3), {
-    previousSha: 'ffd2e6598dc0a1c9c7f587c1bed5433e43a518ee',
-    targetSha: '2f0a5b6eff7b7ba79e9c49e80635a14751b672d7',
-    reviewedHeadSha: 'cbfc4d2d226be71c6e5f4bb79c7faaae45c25b20',
-    pullRequest: 120,
-    changedFiles: ['server/authorization-service.test.ts', 'server/authorization-service.ts', 'server/dashboard-data.test.ts', 'server/index.ts', 'server/staff-access-api-security.test.ts', 'server/staff-access-policy.test.ts', 'server/staff-access-policy.ts', 'server/staff-module-access.test.ts', 'src/App.tsx', 'src/api.ts', 'src/domain.ts', 'src/module-access.ts', 'src/staff-access.tsx', 'src/styles.css'],
+  assert.deepEqual(transitions.at(-2), {
+    previousSha: '1adee4602d412b01017871839e5e59ebcd921c62',
+    targetSha: '91ac4164b2e64b7065aab198aa7257210fba8cee',
+    reviewedHeadSha: 'c30b53c1a4230e9f8782a1be9c514708bed8c485',
+    pullRequest: 126,
+    changedFiles: ['docs/rosters/Andalucia-Duty-Roster-2026-11-29-to-2026-12-05.pdf'],
   })
   assert.deepEqual(reviewedStoppedMainSourceSuccessor.registration, {
-    previousSha: '0681451ebcad75866338d4d0d8793f2f2f407661',
-    evidencePath: 'deployment/approvals/stopped-main-successor-migration-009.json',
+    previousSha: '8c729da6765d60975952e6076a20499bed539fc1',
+    evidencePath: 'deployment/approvals/stopped-main-successor-roster-logo.json',
     implementationChangedFiles: ['server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
   })
   assert.equal([...transitions.flatMap(value => value.changedFiles), reviewedStoppedMainSourceSuccessor.registration.evidencePath].some(path => /(^|\/)(\.data|migrations?|backups?)(\/|$)/i.test(path)), false)

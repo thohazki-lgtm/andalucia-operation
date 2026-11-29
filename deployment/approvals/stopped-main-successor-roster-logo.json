@@ -1,0 +1,10 @@
+{
+  "version": "andalucia-stopped-main-successor-registration-v1",
+  "previousSha": "8c729da6765d60975952e6076a20499bed539fc1",
+  "reviewedHeadSha": "be152370c917277ba4dee100581858d7bea5e3ae",
+  "pullRequest": 128,
+  "implementationChangedFiles": [
+    "server/requested-backup-activation-control.ts",
+    "server/requested-backup-activation-security.test.mjs"
+  ]
+}
