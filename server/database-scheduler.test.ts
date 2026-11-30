@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { acquireDatabaseSchedulerLock, schedulerLockPath, schedulerShutdownSignalPath, startSchedulerShutdownControl } from './database-scheduler.js'
+import { STORE_IDENTITY_AUTHORIZATION, createStoreIdentity, resolveCanonicalBackupBinding, resolveCanonicalStoreDirectory, resolveDefaultBackupRoot } from './database-protection.js'
 import { createDisposableTestRoot } from './test-store-fixture.js'
 
 const root = await createDisposableTestRoot('windows-scheduler')
@@ -67,6 +68,9 @@ try {
   const serverSource = await readFile(join(projectRoot, 'server', 'index.ts'), 'utf8')
   const remover = await readFile(join(projectRoot, 'deployment', 'windows', 'Remove-AndaluciaDatabaseScheduler.ps1'), 'utf8')
   assert.match(jobWrapper, /ANDALUCIA_CANONICAL_IDENTITY_MISMATCH/)
+  assert.match(jobWrapper, /BACKUP_APPROVED_RUNTIME_BINDING_MISMATCH/)
+  assert.match(jobWrapper, /BACKUP_SOURCE_DATA_ROOT_OVERLAP/)
+  assert.match(jobWrapper, /ANDALUCIA_CANONICAL_PROJECT_ROOT = \$projectRoot/)
   assert.match(jobWrapper, /npm\.cmd run db:backup:job -- daily/)
   assert.match(jobWrapper, /npm\.cmd run db:restore:rehearse/)
   assert.match(jobWrapper, /exit 1/)
@@ -82,6 +86,21 @@ try {
   assert.match(jobWrapper, /jobOutput = @\(& npm\.cmd/)
   assert.match(jobWrapper, /-not \(Test-ApplicationReadyOnce\)/)
   assert.doesNotMatch(jobWrapper, /password|session token|api secret/i)
+  const isolatedSourceRoot = join(root, 'approved-source')
+  const isolatedCanonicalRoot = join(root, 'canonical-project')
+  const isolatedCanonicalData = join(isolatedCanonicalRoot, '.data', 'postgres')
+  const isolatedEnvironment = { ANDALUCIA_CANONICAL_PROJECT_ROOT: isolatedCanonicalRoot, ANDALUCIA_DATA_DIR: isolatedCanonicalData, ANDALUCIA_STORE_ROLE: 'canonical' }
+  assert.equal(resolveCanonicalStoreDirectory(isolatedEnvironment, isolatedSourceRoot), resolve(isolatedCanonicalData))
+  assert.equal(resolveDefaultBackupRoot(isolatedEnvironment, isolatedSourceRoot), resolve(isolatedCanonicalRoot, '.backups'))
+  assert.throws(() => resolveCanonicalStoreDirectory({ ...isolatedEnvironment, ANDALUCIA_DATA_DIR: join(isolatedSourceRoot, '.data', 'postgres') }, isolatedSourceRoot), /CANONICAL_ROOT_BINDING_INVALID/)
+  assert.throws(() => resolveDefaultBackupRoot({ ...isolatedEnvironment, ANDALUCIA_STORE_ROLE: 'development' }, isolatedSourceRoot), /BACKUP_ROOT_CANONICAL_BINDING_INVALID/)
+  await mkdir(isolatedCanonicalData, { recursive: true }); await writeFile(join(isolatedCanonicalData, 'PG_VERSION'), '18\n')
+  await createStoreIdentity(isolatedCanonicalData, 'canonical', { authorization: STORE_IDENTITY_AUTHORIZATION, expectedCanonicalDirectory: isolatedCanonicalData, storeId: 'andalucia-canonical-live' })
+  assert.equal((await resolveCanonicalBackupBinding(isolatedEnvironment, isolatedSourceRoot)).identity.storeId, 'andalucia-canonical-live')
+  const wrongCanonicalRoot = join(root, 'wrong-canonical-project'); const wrongCanonicalData = join(wrongCanonicalRoot, '.data', 'postgres')
+  await mkdir(wrongCanonicalData, { recursive: true }); await writeFile(join(wrongCanonicalData, 'PG_VERSION'), '18\n')
+  await createStoreIdentity(wrongCanonicalData, 'canonical', { authorization: STORE_IDENTITY_AUTHORIZATION, expectedCanonicalDirectory: wrongCanonicalData, storeId: 'wrong-store' })
+  await assert.rejects(resolveCanonicalBackupBinding({ ...isolatedEnvironment, ANDALUCIA_CANONICAL_PROJECT_ROOT: wrongCanonicalRoot, ANDALUCIA_DATA_DIR: wrongCanonicalData }, isolatedSourceRoot), /BACKUP_CANONICAL_STORE_IDENTITY_MISMATCH/)
   assert.match(installer, /StartWhenAvailable/)
   assert.match(installer, /MultipleInstances IgnoreNew/)
   assert.match(installer, /DontStopOnIdleEnd/)
