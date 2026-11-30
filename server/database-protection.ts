@@ -13,14 +13,26 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const canonicalStoreDirectory = resolve(projectRoot, '.data/postgres')
 export const developmentStoreDirectory = resolve(projectRoot, '.data-development/postgres')
 const samePath = (left: string, right: string) => process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+const normalized = (value: string) => resolve(value).replaceAll('\\', '/').toLowerCase()
+export const resolveCanonicalStoreDirectory = (env: NodeJS.ProcessEnv = process.env, sourceProjectRoot = projectRoot) => {
+  const canonicalProjectRoot = env.ANDALUCIA_CANONICAL_PROJECT_ROOT?.trim()
+  if (!canonicalProjectRoot) return resolve(sourceProjectRoot, '.data/postgres')
+  if (!isAbsolute(canonicalProjectRoot) || env.ANDALUCIA_STORE_ROLE !== 'canonical') throw new Error('CANONICAL_ROOT_BINDING_INVALID')
+  const expected = resolve(canonicalProjectRoot, '.data/postgres')
+  const configured = env.ANDALUCIA_DATA_DIR?.trim()
+  if (!configured || !isAbsolute(configured) || !samePath(resolve(configured), expected)) throw new Error('CANONICAL_ROOT_BINDING_INVALID')
+  return expected
+}
 export const resolveDefaultBackupRoot = (env: NodeJS.ProcessEnv = process.env, sourceProjectRoot = projectRoot) => {
   const canonicalProjectRoot = env.ANDALUCIA_CANONICAL_PROJECT_ROOT?.trim()
   if (!canonicalProjectRoot) return resolve(sourceProjectRoot, '.backups')
   if (!isAbsolute(canonicalProjectRoot) || env.ANDALUCIA_STORE_ROLE !== 'canonical') throw new Error('BACKUP_ROOT_CANONICAL_BINDING_INVALID')
   const resolvedCanonicalRoot = resolve(canonicalProjectRoot)
-  const configuredData = env.ANDALUCIA_DATA_DIR?.trim()
-  if (!configuredData || !isAbsolute(configuredData) || !samePath(resolve(configuredData), resolve(resolvedCanonicalRoot, '.data/postgres'))) throw new Error('BACKUP_ROOT_CANONICAL_BINDING_INVALID')
-  return resolve(resolvedCanonicalRoot, '.backups')
+  let configuredData: string
+  try { configuredData = resolveCanonicalStoreDirectory(env, sourceProjectRoot) } catch { throw new Error('BACKUP_ROOT_CANONICAL_BINDING_INVALID') }
+  const backupRoot = resolve(resolvedCanonicalRoot, '.backups')
+  if (samePath(backupRoot, configuredData) || normalized(backupRoot).startsWith(`${normalized(configuredData)}/`) || normalized(configuredData).startsWith(`${normalized(backupRoot)}/`)) throw new Error('BACKUP_ROOT_CANONICAL_BINDING_INVALID')
+  return backupRoot
 }
 export const defaultBackupRoot = resolveDefaultBackupRoot()
 export const STORE_IDENTITY_VERSION = 'andalucia-store-identity-v1'
@@ -71,7 +83,6 @@ export class DatabaseProtectionError extends Error {
   }
 }
 
-const normalized = (value: string) => resolve(value).replaceAll('\\', '/').toLowerCase()
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const storeIdentityPath = (databaseDirectory: string) => join(dirname(resolve(databaseDirectory)), 'andalucia-store-identity.json')
 export const operationMarkerPaths = (databaseDirectory: string) => ({
@@ -153,6 +164,14 @@ export const readStoreIdentity = async (databaseDirectoryInput: string, expected
   try { identity = JSON.parse(await readFile(path, 'utf8')) as StoreIdentity } catch { throw new DatabaseProtectionError('STORE_CONFIGURATION_ERROR', 'STORE_IDENTITY_INVALID') }
   if (identity.identityVersion !== STORE_IDENTITY_VERSION || normalized(identity.databaseDirectory) !== normalized(databaseDirectory) || (expectedRole && identity.role !== expectedRole) || identity.outletScopeId !== ANDALUCIA_SCOPE_ID || identity.outletScopeKey !== ANDALUCIA_SCOPE_KEY) throw new DatabaseProtectionError('STORE_CONFIGURATION_ERROR', 'STORE_IDENTITY_MISMATCH')
   return identity
+}
+
+export const resolveCanonicalBackupBinding = async (env: NodeJS.ProcessEnv = process.env, sourceProjectRoot = projectRoot) => {
+  const canonicalData = resolveCanonicalStoreDirectory(env, sourceProjectRoot)
+  const backupRoot = resolveDefaultBackupRoot(env, sourceProjectRoot)
+  const identity = await readStoreIdentity(canonicalData, 'canonical')
+  if (identity.storeId !== 'andalucia-canonical-live') throw new Error('BACKUP_CANONICAL_STORE_IDENTITY_MISMATCH')
+  return { canonicalData, backupRoot, identity }
 }
 
 const classifyOpenFailure = (error: unknown) => {

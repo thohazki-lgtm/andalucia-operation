@@ -17,6 +17,7 @@ $logRoot = Join-Path $schedulerRoot 'logs'
 $runtimeTask = 'ANDALUCIA OPERATION - Guarded Application'
 $stopScript = Join-Path $sourceRoot 'deployment\windows\Stop-AndaluciaGuardedApplication.ps1'
 $identityPath = Join-Path (Split-Path $canonicalData -Parent) 'andalucia-store-identity.json'
+$runtimeApprovalPath = Join-Path $projectRoot '.runtime\approved-runtime-source.json'
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
 $logPath = Join-Path $logRoot ("windows-{0}-{1}.log" -f $Job.ToLowerInvariant(), $stamp)
 $runningBefore = $false
@@ -94,15 +95,23 @@ try {
   New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
   Write-JobLog "task=$Job state=STARTED"
   if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot 'package.json') -PathType Leaf)) { throw 'ANDALUCIA_PROJECT_DIRECTORY_INVALID' }
+  $gitRoot = ((@(& git -C $sourceRoot rev-parse --show-toplevel 2>$null)) -join '').Trim()
+  $sourceSha = ((@(& git -C $sourceRoot rev-parse HEAD 2>$null)) -join '').Trim().ToLowerInvariant()
+  if (-not $gitRoot -or [IO.Path]::GetFullPath($gitRoot) -ne $sourceRoot -or $sourceSha -notmatch '^[0-9a-f]{40}$' -or @(& git -C $sourceRoot status --porcelain).Count -gt 0) { throw 'BACKUP_SOURCE_NOT_APPROVED_CLEAN_RUNTIME' }
+  if (-not (Test-Path -LiteralPath $runtimeApprovalPath -PathType Leaf)) { throw 'BACKUP_APPROVED_RUNTIME_BINDING_MISSING' }
+  $runtimeApproval = Get-Content -LiteralPath $runtimeApprovalPath -Raw | ConvertFrom-Json
+  if ($runtimeApproval.version -ne 'andalucia-approved-runtime-source-v1' -or [string]$runtimeApproval.approvedSha -ne $sourceSha -or [IO.Path]::GetFullPath([string]$runtimeApproval.sourceRoot) -ne $sourceRoot) { throw 'BACKUP_APPROVED_RUNTIME_BINDING_MISMATCH' }
   if (-not (Test-Path -LiteralPath (Join-Path $canonicalData 'PG_VERSION') -PathType Leaf)) { throw 'ANDALUCIA_CANONICAL_STORE_MISSING' }
   if (-not (Test-Path -LiteralPath $identityPath -PathType Leaf)) { throw 'ANDALUCIA_CANONICAL_IDENTITY_MISSING' }
   $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
-  if ($identity.role -ne 'canonical' -or [IO.Path]::GetFullPath([string]$identity.databaseDirectory) -ne $canonicalData) { throw 'ANDALUCIA_CANONICAL_IDENTITY_MISMATCH' }
+  if ($identity.role -ne 'canonical' -or [string]$identity.storeId -ne 'andalucia-canonical-live' -or [IO.Path]::GetFullPath([string]$identity.databaseDirectory) -ne $canonicalData) { throw 'ANDALUCIA_CANONICAL_IDENTITY_MISMATCH' }
+  if ($sourceRoot.StartsWith("$canonicalData\", [StringComparison]::OrdinalIgnoreCase) -or $sourceRoot.StartsWith("$backupRoot\", [StringComparison]::OrdinalIgnoreCase) -or $canonicalData.StartsWith("$sourceRoot\", [StringComparison]::OrdinalIgnoreCase) -or $backupRoot.StartsWith("$sourceRoot\", [StringComparison]::OrdinalIgnoreCase)) { throw 'BACKUP_SOURCE_DATA_ROOT_OVERLAP' }
 
   Set-Location -LiteralPath $sourceRoot
   $env:PATH = "$(Join-Path $projectRoot 'node_modules\.bin');$env:PATH"
   $env:ANDALUCIA_DATA_DIR = $canonicalData
   $env:ANDALUCIA_STORE_ROLE = 'canonical'
+  $env:ANDALUCIA_CANONICAL_PROJECT_ROOT = $projectRoot
   $env:ANDALUCIA_CANONICAL_STARTUP_AUTHORIZATION = 'YES_I_APPROVE_GUARDED_CANONICAL_STARTUP'
 
   if ($Job -eq 'DailyBackup') {
@@ -153,4 +162,5 @@ try {
   exit 1
 } finally {
   Remove-Item Env:\ANDALUCIA_CONFIRM_LIVE_STORE_EXCLUSIVE -ErrorAction SilentlyContinue
+  Remove-Item Env:\ANDALUCIA_CANONICAL_PROJECT_ROOT -ErrorAction SilentlyContinue
 }
