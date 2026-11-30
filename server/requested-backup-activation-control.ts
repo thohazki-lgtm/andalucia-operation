@@ -275,10 +275,33 @@ export const reviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSucces
         'src/styles.css',
       ],
     },
+    {
+      previousSha: '7ee75b35b373d81203c2cb376b395928723554e7',
+      targetSha: '0039291a3e84ac3d1425eacce282a36ad72870bb',
+      reviewedHeadSha: '3cad9edc3edd277e9934c53b26ef664a014ef63e',
+      pullRequest: 133,
+      changedFiles: [
+        'deployment/approvals/stopped-main-successor-staff-layout-final.json',
+        'server/requested-backup-activation-control.ts',
+        'server/requested-backup-activation-security.test.mjs',
+      ],
+    },
+    {
+      previousSha: '0039291a3e84ac3d1425eacce282a36ad72870bb',
+      targetSha: '307a51f45d49e375e82dafbf197511df83682768',
+      reviewedHeadSha: 'ec74471c1f7a005fc00b4e022d3e586df611a367',
+      pullRequest: 134,
+      changedFiles: [
+        'deployment/windows/Invoke-AndaluciaDatabaseJob.ps1',
+        'server/database-backup-job-cli.ts',
+        'server/database-protection.ts',
+        'server/database-scheduler.test.ts',
+      ],
+    },
   ],
   registration: {
-    previousSha: '7ee75b35b373d81203c2cb376b395928723554e7',
-    evidencePath: 'deployment/approvals/stopped-main-successor-staff-layout-final.json',
+    previousSha: '307a51f45d49e375e82dafbf197511df83682768',
+    evidencePath: 'deployment/approvals/stopped-main-successor-backup-root-binding.json',
     implementationChangedFiles: [
       'server/requested-backup-activation-control.ts',
       'server/requested-backup-activation-security.test.mjs',
