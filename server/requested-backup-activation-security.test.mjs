@@ -235,47 +235,26 @@ const stoppedMainSuccessorFixture = async () => {
 // identify itself without a circular merge hash or a broad future-source allowlist.
 {
   const transitions = reviewedStoppedMainSourceSuccessor.transitions
-  assert.deepEqual(transitions.map(value => value.pullRequest), [113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134])
+  assert.deepEqual(transitions.map(value => value.pullRequest), [138, 139])
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions[0].targetSha), 'reviewed-transition')
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions.at(-1).targetSha), 'reviewed-successor')
   assert.deepEqual(transitions.at(-1), {
-    previousSha: '0039291a3e84ac3d1425eacce282a36ad72870bb',
-    targetSha: '307a51f45d49e375e82dafbf197511df83682768',
-    reviewedHeadSha: 'ec74471c1f7a005fc00b4e022d3e586df611a367',
-    pullRequest: 134,
-    changedFiles: ['deployment/windows/Invoke-AndaluciaDatabaseJob.ps1', 'server/database-backup-job-cli.ts', 'server/database-protection.ts', 'server/database-scheduler.test.ts'],
+    previousSha: '72d55cbc7b3871f12fe7b30b9eee673ae708038f',
+    targetSha: '589ff2f624ec8ec6c4f8ec3461058dc1a0ef04a0',
+    reviewedHeadSha: '3161bc74b81e1b0f5f56500711b90a0a9d7322bc',
+    pullRequest: 139,
+    changedFiles: ['server/runtime-schema-activation-control.ts', 'server/schema-028-activation-control.test.ts', 'server/staff-management-employee-parity.test.ts', 'src/App.tsx', 'src/styles.css'],
   })
   assert.deepEqual(transitions.at(-2), {
-    previousSha: '7ee75b35b373d81203c2cb376b395928723554e7',
-    targetSha: '0039291a3e84ac3d1425eacce282a36ad72870bb',
-    reviewedHeadSha: '3cad9edc3edd277e9934c53b26ef664a014ef63e',
-    pullRequest: 133,
-    changedFiles: ['deployment/approvals/stopped-main-successor-staff-layout-final.json', 'server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
-  })
-  assert.deepEqual(transitions.at(-3), {
-    previousSha: 'd7ca9d67f058cee45d1851736c61195c6cbc8f2e',
-    targetSha: '7ee75b35b373d81203c2cb376b395928723554e7',
-    reviewedHeadSha: '4330daa1f112dc93041f7066a9810ae841364d0e',
-    pullRequest: 132,
-    changedFiles: ['server/my-timesheet-responsive.test.ts', 'server/staff-management-employee-parity.test.ts', 'src/App.tsx', 'src/styles.css'],
-  })
-  assert.deepEqual(transitions.at(-4), {
-    previousSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
-    targetSha: 'd7ca9d67f058cee45d1851736c61195c6cbc8f2e',
-    reviewedHeadSha: 'd361505207e78cd7e3a83f4f6e121940fcdc5fa8',
-    pullRequest: 131,
-    changedFiles: ['deployment/approvals/stopped-main-successor-staff-dashboard-management.json', 'server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
-  })
-  assert.deepEqual(transitions.at(-5), {
-    previousSha: 'ed71adabc74a6aa117034c369754ada5925de392',
-    targetSha: 'b036ad64022bf63492abfb0a5b0a72013931284e',
-    reviewedHeadSha: '24a83aa082670805dd49f9b20ca44cabc32b49bf',
-    pullRequest: 130,
-    changedFiles: ['server/staff-management-employee-parity.test.ts', 'src/App.tsx'],
+    previousSha: 'f742b0b9d919733b8cd0acb23c5d50cf0575e1e6',
+    targetSha: '72d55cbc7b3871f12fe7b30b9eee673ae708038f',
+    reviewedHeadSha: '72fba827323b1ef6712247a18f3f17fe56313754',
+    pullRequest: 138,
+    changedFiles: ['server/staff-management-employee-parity.test.ts', 'src/App.tsx', 'src/styles.css'],
   })
   assert.deepEqual(reviewedStoppedMainSourceSuccessor.registration, {
-    previousSha: '307a51f45d49e375e82dafbf197511df83682768',
-    evidencePath: 'deployment/approvals/stopped-main-successor-backup-root-binding.json',
+    previousSha: '589ff2f624ec8ec6c4f8ec3461058dc1a0ef04a0',
+    evidencePath: 'deployment/approvals/stopped-main-successor-pr139.json',
     implementationChangedFiles: ['server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
   })
   assert.equal([...transitions.flatMap(value => value.changedFiles), reviewedStoppedMainSourceSuccessor.registration.evidencePath].some(path => /(^|\/)(\.data|migrations?|backups?)(\/|$)/i.test(path)), false)

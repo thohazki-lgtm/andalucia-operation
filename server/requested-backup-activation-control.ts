@@ -32,7 +32,7 @@ export type ReviewedStoppedMainSourceSuccessor = {
   }
 }
 
-export const reviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSuccessor = {
+export const historicalReviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSuccessor = {
   recoverySha: '556fac61b957956cf0f4695c88c24bb13f280753',
   transitions: [
     {
@@ -302,6 +302,44 @@ export const reviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSucces
   registration: {
     previousSha: '307a51f45d49e375e82dafbf197511df83682768',
     evidencePath: 'deployment/approvals/stopped-main-successor-backup-root-binding.json',
+    implementationChangedFiles: [
+      'server/requested-backup-activation-control.ts',
+      'server/requested-backup-activation-security.test.mjs',
+    ],
+  },
+}
+
+export const reviewedStoppedMainSourceSuccessor: ReviewedStoppedMainSourceSuccessor = {
+  recoverySha: 'f742b0b9d919733b8cd0acb23c5d50cf0575e1e6',
+  transitions: [
+    {
+      previousSha: 'f742b0b9d919733b8cd0acb23c5d50cf0575e1e6',
+      targetSha: '72d55cbc7b3871f12fe7b30b9eee673ae708038f',
+      reviewedHeadSha: '72fba827323b1ef6712247a18f3f17fe56313754',
+      pullRequest: 138,
+      changedFiles: [
+        'server/staff-management-employee-parity.test.ts',
+        'src/App.tsx',
+        'src/styles.css',
+      ],
+    },
+    {
+      previousSha: '72d55cbc7b3871f12fe7b30b9eee673ae708038f',
+      targetSha: '589ff2f624ec8ec6c4f8ec3461058dc1a0ef04a0',
+      reviewedHeadSha: '3161bc74b81e1b0f5f56500711b90a0a9d7322bc',
+      pullRequest: 139,
+      changedFiles: [
+        'server/runtime-schema-activation-control.ts',
+        'server/schema-028-activation-control.test.ts',
+        'server/staff-management-employee-parity.test.ts',
+        'src/App.tsx',
+        'src/styles.css',
+      ],
+    },
+  ],
+  registration: {
+    previousSha: '589ff2f624ec8ec6c4f8ec3461058dc1a0ef04a0',
+    evidencePath: 'deployment/approvals/stopped-main-successor-pr139.json',
     implementationChangedFiles: [
       'server/requested-backup-activation-control.ts',
       'server/requested-backup-activation-security.test.mjs',
