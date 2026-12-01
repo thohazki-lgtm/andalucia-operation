@@ -33,6 +33,8 @@ try {
   // Every ownership and backup prerequisite fails closed.
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ matchingProcessCount: 1, ownershipState: 'AMBIGUOUS' })), /DB3_MARKER_OWNERSHIP_NOT_EXCLUSIVE/)
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ sourceRoot: resolve(evidenceCanonicalRoot, '.runtime', 'unreviewed-source') })), /DB3_SOURCE_DATA_ROOT_BINDING_INVALID/)
+  assert.doesNotThrow(() => assertDb3StaleMarkerEvidence(evidence({ sourceBranch: '' })))
+  assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ sourceBranch: 'codex/unreviewed-source' })), /DB3_SOURCE_IDENTITY_INVALID/)
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ canonicalStoreId: 'wrong-store' })), /DB3_CANONICAL_IDENTITY_INVALID/)
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ backup: backup({ restoreStatus: 'RESTORE_TEST_FAILED' }) })), /DB3_VERIFIED_RESTORE_READY_BACKUP_REQUIRED/)
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ backup: backup({ schemaVersion: '026' }) })), /DB3_VERIFIED_RESTORE_READY_BACKUP_REQUIRED/)
