@@ -714,40 +714,16 @@ main{min-width:0}
 .staff-profile-drawer>footer .ao-action{min-height:42px;margin:0}
 .staff-profile-drawer>footer .staff-profile-archive{border-color:#d8b4ac;color:#8c4039}
 
-/* Employee Staff Management composition. Manager Staff Management keeps its existing flow. */
-.employee-staff-management-layout{
- display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,.65fr);gap:18px;align-items:stretch;min-width:0
+/* Employee Staff Management uses the same tab frame as Manager Staff Management. */
+.employee-staff-section-bar .staff-section-tabs{
+ display:grid;grid-template-columns:repeat(2,minmax(0,220px));width:min(100%,451px)
 }
-.employee-staff-management-layout .employee-staff-directory-column{
- grid-column:1;min-width:0;height:min(800px,calc(100dvh - 190px));min-height:680px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable
-}
-.employee-inline-profile{
- grid-column:2;min-width:0;height:min(800px,calc(100dvh - 190px));min-height:680px
-}
-.employee-inline-profile-card.staff-profile-drawer{
- position:relative;inset:auto;width:100%;height:100%;min-height:0;border:1px solid var(--ao-staff-gold);border-radius:14px;background:var(--ao-staff-surface);box-shadow:0 12px 30px #082f3420
-}
-.employee-inline-profile-card>.staff-profile-header{
- border-bottom-color:var(--ao-staff-gold);background:linear-gradient(135deg,var(--ao-lagoon-teal),#174f47);color:#fff
-}
-.employee-inline-profile-card .staff-profile-heading :is(.eyebrow,h2),.employee-inline-profile-card .staff-profile-meta,.employee-inline-profile-card .staff-profile-meta span+span{color:#fff}
-.employee-inline-profile-card .staff-profile-meta span+span{border-left-color:#ffffff66}
-.employee-inline-profile-card>footer{justify-content:flex-start;border-top-color:var(--ao-staff-gold);background:#f8f1df}
-.employee-staff-timesheet{
- grid-column:1/-1;min-width:0;padding:18px;border:1px solid var(--ao-staff-gold);border-radius:14px;background:linear-gradient(145deg,#edf7f0 0%,#fbf7e9 100%);box-shadow:0 12px 30px #082f3420
-}
-.employee-staff-section-title{margin:0 0 14px;padding:0 2px 12px;border-bottom:1px solid var(--ao-staff-gold)}
-.employee-staff-section-title .eyebrow{margin:0 0 5px;color:var(--ao-lagoon-teal)}
-.employee-staff-section-title h2{margin:0;color:#173d56;font:500 28px/1.1 var(--ao-font-display)}
-.employee-staff-timesheet>.my-timesheet{margin:0}
-@media(max-width:760px){
- .employee-staff-management-layout{grid-template-columns:minmax(0,1fr);gap:14px}
- .employee-staff-management-layout .employee-staff-directory-column,.employee-inline-profile,.employee-staff-timesheet{grid-column:1}
- .employee-staff-management-layout .employee-staff-directory-column{height:auto;min-height:560px;max-height:75dvh}
- .employee-inline-profile{height:auto;min-height:560px;max-height:78dvh}
- .employee-inline-profile-card.staff-profile-drawer{height:100%;border-radius:12px}
- .employee-staff-timesheet{padding:12px;border-radius:12px}
- .employee-staff-section-title h2{font-size:24px}
+.employee-staff-section-bar .staff-section-tabs button{width:100%;max-width:none}
+.employee-timesheet-tab{min-width:0}
+.employee-timesheet-tab[hidden]{display:none}
+.employee-timesheet-tab>.my-timesheet{margin:0}
+@media(max-width:700px){
+ .employee-staff-section-bar .staff-section-tabs{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
 }
 
 /* Stage S1.2 final refinement: Edit Staff uses one controlled scroll region. */
