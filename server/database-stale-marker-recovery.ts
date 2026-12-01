@@ -61,7 +61,8 @@ const evidenceBinding = (evidence: Db3MarkerEvidence) => sha256(stable({
 
 export const assertDb3StaleMarkerEvidence = (evidence: Db3MarkerEvidence) => {
   resolveDb3RecoveryRoots(evidence.sourceRoot, evidence.canonicalProjectRoot)
-  if (!SHA.test(evidence.sourceSha) || evidence.sourceBranch !== 'main' || evidence.originMainSha !== evidence.sourceSha || !evidence.sourceClean) fail('DB3_SOURCE_IDENTITY_INVALID')
+  const approvedSourceMode = evidence.sourceBranch === 'main' || evidence.sourceBranch === ''
+  if (!SHA.test(evidence.sourceSha) || !approvedSourceMode || evidence.originMainSha !== evidence.sourceSha || !evidence.sourceClean) fail('DB3_SOURCE_IDENTITY_INVALID')
   if (evidence.canonicalStoreId !== 'andalucia-canonical-live' || !HASH.test(evidence.canonicalIdentitySha256)) fail('DB3_CANONICAL_IDENTITY_INVALID')
   if (evidence.markerSentinel !== '-42' || !HASH.test(evidence.markerSha256) || evidence.markerLength <= 0) fail('DB3_STALE_MARKER_INVALID')
   if (evidence.ownershipState !== 'STALE' || !evidence.exclusiveRead || evidence.listenerCount || evidence.matchingProcessCount || evidence.runningTaskCount) fail('DB3_MARKER_OWNERSHIP_NOT_EXCLUSIVE')
