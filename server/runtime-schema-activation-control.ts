@@ -32,7 +32,14 @@ export const resolveRuntimeSchemaActivation = async (sourceRootInput: string, ap
   if (!sha.test(approvedSourceSha)) fail('SCHEMA_ACTIVATION_SOURCE_SHA_INVALID')
   const head = execFileSync('git', ['-C', sourceRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim().toLowerCase()
   const origin = execFileSync('git', ['-C', sourceRoot, 'rev-parse', 'refs/remotes/origin/main'], { encoding: 'utf8' }).trim().toLowerCase()
-  if (head !== approvedSourceSha.toLowerCase() || origin !== head) fail('SCHEMA_ACTIVATION_SOURCE_MISMATCH')
+  if (head !== approvedSourceSha.toLowerCase()) fail('SCHEMA_ACTIVATION_SOURCE_MISMATCH')
+  if (execFileSync('git', ['-C', sourceRoot, 'status', '--porcelain'], { encoding: 'utf8' }).trim()) fail('SCHEMA_ACTIVATION_SOURCE_DIRTY')
+  if (origin !== head) {
+    try { execFileSync('git', ['-C', sourceRoot, 'merge-base', '--is-ancestor', head, origin], { stdio: 'ignore' }) }
+    catch { fail('SCHEMA_ACTIVATION_SOURCE_MISMATCH') }
+    const runtimeApproval = await json<any>(join(canonicalProjectRoot, '.runtime', 'approved-runtime-source.json')).catch(() => fail('SCHEMA_ACTIVATION_RUNTIME_APPROVAL_INVALID'))
+    if (runtimeApproval.version !== 'andalucia-approved-runtime-source-v1' || String(runtimeApproval.approvedSha).toLowerCase() !== head || normalized(runtimeApproval.sourceRoot) !== normalized(sourceRoot)) fail('SCHEMA_ACTIVATION_RUNTIME_APPROVAL_INVALID')
+  }
   const identity = await json<any>(join(canonicalProjectRoot, '.data', 'andalucia-store-identity.json'))
   const canonicalData = resolve(canonicalProjectRoot, '.data', 'postgres')
   if (identity.role !== 'canonical' || identity.storeId !== 'andalucia-canonical-live' || normalized(identity.databaseDirectory) !== normalized(canonicalData)) fail('SCHEMA_ACTIVATION_CANONICAL_IDENTITY_INVALID')
