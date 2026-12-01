@@ -78,6 +78,10 @@ try {
   assert.match(launcher, /runtime-schema-activation-control\.ts/); assert.match(launcher, /--source-root \$runtimeSourceRoot --canonical-root \$projectRoot --expected-sha \$source\.Sha/); assert.match(launcher, /RecoveryAuthorizationId[\s\S]*ANDALUCIA_REQUIRED_SCHEMA_VERSION = '027'/); assert.doesNotMatch(launcher, /if \(-not \$env:ANDALUCIA_REQUIRED_SCHEMA_VERSION\).*'027'/)
   assert.match(preflight, /targetSchema[\s\S]*'027'[\s\S]*'028'/); assert.match(activation, /migrationVersion -eq \$preflight\.targetSchema/); assert.doesNotMatch(scheduler, /ANDALUCIA_REQUIRED_SCHEMA_VERSION/)
   assert.match(prepare, /1ce391e1c705ea4f014d7e903bc367ebf0f1eab7/); assert.match(prepare, /merge-base[\s\S]*--is-ancestor/)
-  assert.match(await readFile('server/runtime-schema-activation-control.ts', 'utf8'), /d38869b2765332573337b0c1a0b9fc7c05f59c62/)
+  const schemaControl = await readFile('server/runtime-schema-activation-control.ts', 'utf8')
+  assert.match(schemaControl, /d38869b2765332573337b0c1a0b9fc7c05f59c62/)
+  assert.match(schemaControl, /approved-runtime-source\.json/)
+  assert.match(schemaControl, /merge-base', '--is-ancestor', head, origin/)
+  assert.doesNotMatch(schemaControl, /head !== approvedSourceSha\.toLowerCase\(\) \|\| origin !== head/)
   console.log(JSON.stringify({ schema027BeforeMigration: true, schema028AfterConsumedAuthorization: true, reviewedActivationSuccessorAllowed: true, laterApprovedMainSuccessorAllowed: true, approvedInstalledRuntimeRestartAllowedAfterOriginAdvances: true, runtimeApprovalBindingRequired: true, dirtyInstalledSourceRejected: true, divergentOrBehindOriginRejected: true, unreviewedSuccessorRejected: true, exactSourceRequired: true, canonicalIdentityRequired: true, verifiedBackupRequired: true, restoreRehearsalRequired: true, failedMigrationRejected: true, unsupportedVersionRejected: true, recoveryPinnedTo027: true, schedulerUnchanged: true }, null, 2))
 } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); await rm(canonicalRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
