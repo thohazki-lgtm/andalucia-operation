@@ -27,5 +27,11 @@ try {
   assert.match(helperSource, /RedirectStandardError/)
   assert.doesNotMatch(wrapper, /2>&1/)
   assert.doesNotMatch(wrapper, /password[^\n]+ArgumentList/i)
+  assert.match(wrapper, /\$SourceRoot/)
+  assert.match(wrapper, /\$CanonicalProjectRoot/)
+  assert.match(wrapper, /--source-root/)
+  assert.match(wrapper, /--canonical-project-root/)
+  assert.match(wrapper, /--expected-source-sha/)
+  assert.doesNotMatch(wrapper, /--project-root/)
   console.log('DB3 native invocation security test passed.')
 } finally { await rm(root, { recursive:true, force:true }) }

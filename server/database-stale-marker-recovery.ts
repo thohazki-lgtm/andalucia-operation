@@ -22,6 +22,15 @@ const stable = (value: unknown): string => {
   return JSON.stringify(value)
 }
 
+export const resolveDb3RecoveryRoots = (sourceRootInput: string, canonicalProjectRootInput: string) => {
+  const sourceRoot = resolve(sourceRootInput)
+  const canonicalProjectRoot = resolve(canonicalProjectRootInput)
+  const expectedSourceRoot = resolve(canonicalProjectRoot, '.runtime', 'live-main-source')
+  const normalizeForComparison = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
+  if (normalizeForComparison(sourceRoot) !== normalizeForComparison(expectedSourceRoot)) fail('DB3_SOURCE_DATA_ROOT_BINDING_INVALID')
+  return { sourceRoot, canonicalProjectRoot }
+}
+
 export type Db3BackupEvidence = {
   backupId: string; backupDirectory: string; createdAt: string; schemaVersion: RecoverableSchema
   verificationStatus: string; openTestStatus: string; preflightStatus: string
@@ -29,6 +38,7 @@ export type Db3BackupEvidence = {
   restorePreflightStatus: string; metadataSha256: string; restoreSha256: string; backupManifest: any
 }
 export type Db3MarkerEvidence = {
+  sourceRoot: string; canonicalProjectRoot: string
   sourceSha: string; sourceBranch: string; originMainSha: string; sourceClean: boolean
   canonicalDirectory: string; canonicalStoreId: string; canonicalIdentitySha256: string
   markerPath: string; markerSha256: string; markerLength: number; markerLastWriteUtc: string; markerSentinel: string
@@ -40,6 +50,7 @@ type Actor = { userId: string; displayName: string }
 type RecoveryResult = { schema: string; databaseHealthy: boolean; markerReleased: boolean }
 
 const evidenceBinding = (evidence: Db3MarkerEvidence) => sha256(stable({
+  sourceRoot: resolve(evidence.sourceRoot), canonicalProjectRoot: resolve(evidence.canonicalProjectRoot),
   sourceSha: evidence.sourceSha, sourceBranch: evidence.sourceBranch, originMainSha: evidence.originMainSha,
   canonicalDirectory: resolve(evidence.canonicalDirectory), canonicalStoreId: evidence.canonicalStoreId,
   canonicalIdentitySha256: evidence.canonicalIdentitySha256, markerSha256: evidence.markerSha256,
@@ -49,6 +60,7 @@ const evidenceBinding = (evidence: Db3MarkerEvidence) => sha256(stable({
 }))
 
 export const assertDb3StaleMarkerEvidence = (evidence: Db3MarkerEvidence) => {
+  resolveDb3RecoveryRoots(evidence.sourceRoot, evidence.canonicalProjectRoot)
   if (!SHA.test(evidence.sourceSha) || evidence.sourceBranch !== 'main' || evidence.originMainSha !== evidence.sourceSha || !evidence.sourceClean) fail('DB3_SOURCE_IDENTITY_INVALID')
   if (evidence.canonicalStoreId !== 'andalucia-canonical-live' || !HASH.test(evidence.canonicalIdentitySha256)) fail('DB3_CANONICAL_IDENTITY_INVALID')
   if (evidence.markerSentinel !== '-42' || !HASH.test(evidence.markerSha256) || evidence.markerLength <= 0) fail('DB3_STALE_MARKER_INVALID')
@@ -124,22 +136,23 @@ export const restoreReadyBackupEvidence = async (backupRoot: string, canonicalDi
   return eligible[0] || fail('DB3_VERIFIED_RESTORE_READY_BACKUP_REQUIRED')
 }
 
-const inspectEvidence = async (projectRoot: string, coordinator: DatabaseOperationCoordinator, expectedBackupId?: string, allowedOperationId?: string): Promise<Db3MarkerEvidence> => {
-  const canonicalDirectory = resolve(projectRoot, '.data', 'postgres'); const markerPath = join(canonicalDirectory, 'postmaster.pid')
-  const identityPath = resolve(projectRoot, '.data', 'andalucia-store-identity.json'); const identityBuffer = await readFile(identityPath); const identity = JSON.parse(identityBuffer.toString('utf8'))
+const inspectEvidence = async (sourceRoot: string, canonicalProjectRoot: string, coordinator: DatabaseOperationCoordinator, expectedBackupId?: string, allowedOperationId?: string): Promise<Db3MarkerEvidence> => {
+  const canonicalDirectory = resolve(canonicalProjectRoot, '.data', 'postgres'); const markerPath = join(canonicalDirectory, 'postmaster.pid')
+  const identityPath = resolve(canonicalProjectRoot, '.data', 'andalucia-store-identity.json'); const identityBuffer = await readFile(identityPath); const identity = JSON.parse(identityBuffer.toString('utf8'))
   if (identity.role !== 'canonical' || resolve(identity.databaseDirectory) !== canonicalDirectory) fail('DB3_CANONICAL_IDENTITY_INVALID')
-  const ownershipScript = resolve(projectRoot, 'deployment', 'windows', 'Test-AndaluciaDb3StaleMarkerOwnership.ps1')
+  const ownershipScript = resolve(sourceRoot, 'deployment', 'windows', 'Test-AndaluciaDb3StaleMarkerOwnership.ps1')
   const ownership = JSON.parse(execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', ownershipScript, '-MarkerPath', markerPath, '-CanonicalRoot', canonicalDirectory, '-InspectorProcessId', String(process.pid)], { encoding: 'utf8' }))
-  const git = (args: string[]) => execFileSync('git', ['-C', projectRoot, ...args], { encoding: 'utf8' }).trim().toLowerCase()
-  const sourceSha = git(['rev-parse', 'HEAD']); const sourceBranch = git(['branch', '--show-current']); const originMainSha = git(['rev-parse', 'refs/remotes/origin/main']); const sourceClean = !git(['status', '--porcelain', '--untracked-files=no'])
-  const backup = await restoreReadyBackupEvidence(resolve(projectRoot, '.backups'), canonicalDirectory)
+  const git = (args: string[]) => execFileSync('git', ['-C', sourceRoot, ...args], { encoding: 'utf8' }).trim().toLowerCase()
+  const sourceSha = git(['rev-parse', 'HEAD']); const sourceBranch = git(['branch', '--show-current']); const originMainSha = git(['rev-parse', 'refs/remotes/origin/main']); const sourceClean = !git(['status', '--porcelain'])
+  const backup = await restoreReadyBackupEvidence(resolve(canonicalProjectRoot, '.backups'), canonicalDirectory)
   if (expectedBackupId && backup.backupId !== expectedBackupId) fail('DB3_RECOVERY_BACKUP_CHANGED')
   const activeOperations = (await coordinator.activeLeases()).filter(item => item.operationId !== allowedOperationId)
   return {
+    sourceRoot, canonicalProjectRoot,
     sourceSha, sourceBranch, originMainSha, sourceClean, canonicalDirectory, canonicalStoreId: identity.storeId, canonicalIdentitySha256: sha256(identityBuffer),
     markerPath, markerSha256: ownership.markerSha256, markerLength: Number(ownership.markerLength), markerLastWriteUtc: ownership.markerLastWriteUtc, markerSentinel: ownership.sentinel,
     ownershipState: ownership.ownershipState, exclusiveRead: Boolean(ownership.exclusiveRead), listenerCount: ownership.listeners.length, matchingProcessCount: ownership.matchingProcesses.length, runningTaskCount: ownership.runningTasks.length,
-    activeOperationCount: activeOperations.length, ownerMarkerPresent: existsSync(resolve(projectRoot, '.runtime', 'canonical-owner.json')), migrationMarkerPresent: existsSync(resolve(projectRoot, '.data', 'migration-in-progress')), recoveryMarkerPresent: existsSync(resolve(projectRoot, '.data', 'recovery-in-progress')),
+    activeOperationCount: activeOperations.length, ownerMarkerPresent: existsSync(resolve(canonicalProjectRoot, '.runtime', 'canonical-owner.json')), migrationMarkerPresent: existsSync(resolve(canonicalProjectRoot, '.data', 'migration-in-progress')), recoveryMarkerPresent: existsSync(resolve(canonicalProjectRoot, '.data', 'recovery-in-progress')),
     backup,
   }
 }
@@ -185,16 +198,23 @@ async function readCredentials() {
   return { identifier: String(parsed.identifier || ''), password: String(parsed.password || '') }
 }
 
-export async function runDb3StaleMarkerRecovery(projectRootInput: string, credentials: { identifier: string; password: string }) {
-  const projectRoot = resolve(projectRootInput); const operationsRoot = resolve(projectRoot, '.backups', '.db2', 'operations'); const coordinator = new DatabaseOperationCoordinator(operationsRoot); const control = new Db3StaleMarkerRecoveryControl(coordinator)
-  const initial = await inspectEvidence(projectRoot, coordinator); assertDb3StaleMarkerEvidence(initial)
-  const actor = await authenticateManagerFromBackup(projectRoot, initial.backup, credentials.identifier, credentials.password)
+export async function runDb3StaleMarkerRecovery(sourceRootInput: string, canonicalProjectRootInput: string, expectedSourceSha: string, credentials: { identifier: string; password: string }) {
+  if (!SHA.test(expectedSourceSha)) fail('DB3_SOURCE_IDENTITY_INVALID')
+  const { sourceRoot, canonicalProjectRoot } = resolveDb3RecoveryRoots(sourceRootInput, canonicalProjectRootInput)
+  const operationsRoot = resolve(canonicalProjectRoot, '.backups', '.db2', 'operations'); const coordinator = new DatabaseOperationCoordinator(operationsRoot); const control = new Db3StaleMarkerRecoveryControl(coordinator)
+  const initial = await inspectEvidence(sourceRoot, canonicalProjectRoot, coordinator); assertDb3StaleMarkerEvidence(initial)
+  if (initial.sourceSha !== expectedSourceSha.toLowerCase()) fail('DB3_SOURCE_IDENTITY_INVALID')
+  const actor = await authenticateManagerFromBackup(canonicalProjectRoot, initial.backup, credentials.identifier, credentials.password)
   const authorization = await control.prepare(initial, actor)
-  return control.recover(authorization.authorizationId, { inspect: operationId => inspectEvidence(projectRoot, coordinator, initial.backup.backupId, operationId), preserve: (record, evidence) => preserveIncidentEvidence(projectRoot, record, evidence), recoverStore: recoverPgliteStore })
+  return control.recover(authorization.authorizationId, { inspect: operationId => inspectEvidence(sourceRoot, canonicalProjectRoot, coordinator, initial.backup.backupId, operationId), preserve: (record, evidence) => preserveIncidentEvidence(canonicalProjectRoot, record, evidence), recoverStore: recoverPgliteStore })
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  const index = process.argv.indexOf('--project-root'); const projectRoot = index >= 0 ? process.argv[index + 1] : ''
-  if (!projectRoot) fail('ARGUMENT_REQUIRED:--project-root')
-  readCredentials().then(credentials => runDb3StaleMarkerRecovery(projectRoot, credentials)).then(result => process.stdout.write(`${JSON.stringify(result)}\n`)).catch(error => { process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`); process.exitCode = 1 })
+  const sourceIndex = process.argv.indexOf('--source-root'); const sourceRoot = sourceIndex >= 0 ? process.argv[sourceIndex + 1] : ''
+  const canonicalIndex = process.argv.indexOf('--canonical-project-root'); const canonicalProjectRoot = canonicalIndex >= 0 ? process.argv[canonicalIndex + 1] : ''
+  const expectedShaIndex = process.argv.indexOf('--expected-source-sha'); const expectedSourceSha = expectedShaIndex >= 0 ? process.argv[expectedShaIndex + 1] : ''
+  if (!sourceRoot) fail('ARGUMENT_REQUIRED:--source-root')
+  if (!canonicalProjectRoot) fail('ARGUMENT_REQUIRED:--canonical-project-root')
+  if (!expectedSourceSha) fail('ARGUMENT_REQUIRED:--expected-source-sha')
+  readCredentials().then(credentials => runDb3StaleMarkerRecovery(sourceRoot, canonicalProjectRoot, expectedSourceSha, credentials)).then(result => process.stdout.write(`${JSON.stringify(result)}\n`)).catch(error => { process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`); process.exitCode = 1 })
 }
