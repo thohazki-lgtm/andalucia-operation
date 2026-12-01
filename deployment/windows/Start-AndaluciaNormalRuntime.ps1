@@ -29,7 +29,37 @@ function Get-AndaluciaListenerPorts {
   try {
     return @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | ForEach-Object { [int]$_.Port })
   } catch {
-    throw "NORMAL_START_LISTENER_INSPECTION_FAILED:$($_.Exception.Message)"
+    # Standard users can be denied access to the system-wide listener table on
+    # hardened Windows installations.  A bounded loopback connection probe is
+    # sufficient for normal startup: any process accepting one of our ports
+    # still blocks startup, while an unavailable privileged diagnostic no
+    # longer forces an unnecessary recovery or manager-password workflow.
+    $reachable = @()
+    foreach ($port in @(3001,5173,5174)) {
+      $isReachable = $false
+      foreach ($address in @('127.0.0.1','::1')) {
+        $client = $null
+        $waitHandle = $null
+        try {
+          $client = [Net.Sockets.TcpClient]::new()
+          $connect = $client.BeginConnect($address,$port,$null,$null)
+          $waitHandle = $connect.AsyncWaitHandle
+          if ($waitHandle.WaitOne(250)) {
+            $client.EndConnect($connect)
+            $isReachable = $true
+            break
+          }
+        } catch {
+          # Connection refused and timeout mean that this loopback endpoint is
+          # not occupied.  Source, marker, task, and health gates still follow.
+        } finally {
+          if ($waitHandle) { $waitHandle.Dispose() }
+          if ($client) { $client.Dispose() }
+        }
+      }
+      if ($isReachable) { $reachable += $port }
+    }
+    return @($reachable)
   }
 }
 
