@@ -6,12 +6,14 @@ import { resolve, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { PGlite } from '@electric-sql/pglite'
 import { DatabaseOperationCoordinator } from './database-operation-coordinator.ts'
-import { Db3StaleMarkerRecoveryControl, assertDb3StaleMarkerEvidence } from './database-stale-marker-recovery.ts'
+import { Db3StaleMarkerRecoveryControl, assertDb3StaleMarkerEvidence, resolveDb3RecoveryRoots } from './database-stale-marker-recovery.ts'
 import { createDisposableStoreThrough } from './test-store-fixture.ts'
 
 const sha256 = value => createHash('sha256').update(value).digest('hex')
 const backup = overrides => ({ backupId: 'verified-backup-027', backupDirectory: 'disposable', createdAt: new Date().toISOString(), schemaVersion: '027', verificationStatus: 'VERIFIED', openTestStatus: 'PASS', preflightStatus: 'READY', restoreStatus: 'RESTORE_TEST_PASSED', manifestMatch: true, fingerprintMatch: true, migrationMatch: true, restorePreflightStatus: 'READY', metadataSha256: 'a'.repeat(64), restoreSha256: 'b'.repeat(64), backupManifest: {}, ...overrides })
-const evidence = overrides => ({ sourceSha: '1'.repeat(40), sourceBranch: 'main', originMainSha: '1'.repeat(40), sourceClean: true, canonicalDirectory: 'C:\\disposable\\postgres', canonicalStoreId: 'andalucia-canonical-live', canonicalIdentitySha256: 'c'.repeat(64), markerPath: 'postmaster.pid', markerSha256: 'd'.repeat(64), markerLength: 64, markerLastWriteUtc: new Date().toISOString(), markerSentinel: '-42', ownershipState: 'STALE', exclusiveRead: true, listenerCount: 0, matchingProcessCount: 0, runningTaskCount: 0, activeOperationCount: 0, ownerMarkerPresent: false, migrationMarkerPresent: false, recoveryMarkerPresent: false, backup: backup(), ...overrides })
+const evidenceCanonicalRoot = resolve('C:\\disposable')
+const evidenceSourceRoot = resolve(evidenceCanonicalRoot, '.runtime', 'live-main-source')
+const evidence = overrides => ({ sourceRoot: evidenceSourceRoot, canonicalProjectRoot: evidenceCanonicalRoot, sourceSha: '1'.repeat(40), sourceBranch: 'main', originMainSha: '1'.repeat(40), sourceClean: true, canonicalDirectory: resolve(evidenceCanonicalRoot, '.data', 'postgres'), canonicalStoreId: 'andalucia-canonical-live', canonicalIdentitySha256: 'c'.repeat(64), markerPath: 'postmaster.pid', markerSha256: 'd'.repeat(64), markerLength: 64, markerLastWriteUtc: new Date().toISOString(), markerSentinel: '-42', ownershipState: 'STALE', exclusiveRead: true, listenerCount: 0, matchingProcessCount: 0, runningTaskCount: 0, activeOperationCount: 0, ownerMarkerPresent: false, migrationMarkerPresent: false, recoveryMarkerPresent: false, backup: backup(), ...overrides })
 const actor = { userId: 'manager-disposable', displayName: 'Disposable Manager' }
 const roots = []
 const coordinator = async name => {
@@ -22,8 +24,15 @@ const coordinator = async name => {
 const dependencies = current => ({ inspect: async () => current, preserve: async () => undefined, recoverStore: async () => ({ schema: '027', databaseHealthy: true, markerReleased: true }) })
 
 try {
+  // Git verification is bound to the approved isolated source while database evidence stays under the canonical root.
+  assert.deepEqual(resolveDb3RecoveryRoots(evidenceSourceRoot, evidenceCanonicalRoot), { sourceRoot: evidenceSourceRoot, canonicalProjectRoot: evidenceCanonicalRoot })
+  assert.throws(() => resolveDb3RecoveryRoots(evidenceCanonicalRoot, evidenceCanonicalRoot), /DB3_SOURCE_DATA_ROOT_BINDING_INVALID/)
+  assert.throws(() => resolveDb3RecoveryRoots(resolve(evidenceCanonicalRoot, '.runtime', 'unreviewed-source'), evidenceCanonicalRoot), /DB3_SOURCE_DATA_ROOT_BINDING_INVALID/)
+  assert.throws(() => resolveDb3RecoveryRoots(evidenceSourceRoot, resolve('C:\\other-canonical')), /DB3_SOURCE_DATA_ROOT_BINDING_INVALID/)
+
   // Every ownership and backup prerequisite fails closed.
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ matchingProcessCount: 1, ownershipState: 'AMBIGUOUS' })), /DB3_MARKER_OWNERSHIP_NOT_EXCLUSIVE/)
+  assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ sourceRoot: resolve(evidenceCanonicalRoot, '.runtime', 'unreviewed-source') })), /DB3_SOURCE_DATA_ROOT_BINDING_INVALID/)
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ canonicalStoreId: 'wrong-store' })), /DB3_CANONICAL_IDENTITY_INVALID/)
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ backup: backup({ restoreStatus: 'RESTORE_TEST_FAILED' }) })), /DB3_VERIFIED_RESTORE_READY_BACKUP_REQUIRED/)
   assert.throws(() => assertDb3StaleMarkerEvidence(evidence({ backup: backup({ schemaVersion: '026' }) })), /DB3_VERIFIED_RESTORE_READY_BACKUP_REQUIRED/)
