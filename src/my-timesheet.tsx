@@ -7,6 +7,8 @@ import { timesheetConfirmationPresentation, timesheetIsReadOnlyNonWorkingDay, ti
 
 const fromDay = (day: TimesheetDayView): TimesheetDayInput => ({ firstShift: { ...day.firstShift }, secondShift: { ...day.secondShift }, overtime: { duration: day.overtime.duration === '00:00' ? '' : day.overtime.duration, expectedRevision: day.overtime.revision } })
 const hours = (minutes: number) => `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+const readableDutyText = (color?: string | null) => { const match = /^#([0-9a-f]{6})$/i.exec(color || ''); if (!match) return '#173d56'; const value = Number.parseInt(match[1], 16); const red = value >> 16; const green = value >> 8 & 255; const blue = value & 255; return (red * 299 + green * 587 + blue * 114) / 1000 >= 150 ? '#173247' : '#ffffff' }
+const dutyColorStyle = (color?: string | null) => { const backgroundColor = /^#[0-9a-f]{6}$/i.test(color || '') ? color! : '#eef2f4'; return { backgroundColor, borderColor: backgroundColor, color: readableDutyText(backgroundColor) } }
 const previewTotal = (input: TimesheetDayInput) => {
   const segments = [input.firstShift, input.secondShift].flatMap(shift => {
     if (!shift.timeIn || !shift.timeOut) return []
@@ -52,14 +54,14 @@ function DayEntry({ day, onChanged }: { day: TimesheetDayView; onChanged: (day: 
   const overtimeTone = day.overtime.status === 'approved' ? 'success' : day.overtime.status === 'rejected' ? 'danger' : 'gold'
   if (timesheetIsReadOnlyNonWorkingDay(day)) return <article className={`timesheet-day timesheet-day-readonly${day.state === 'confirmed' ? ' confirmed' : ''}`} aria-label={`${day.date}, ${day.scheduledDuty!.code}, ${confirmation.label}, zero working hours`}>
     <span className="timesheet-day-date"><b>{day.weekday}</b><span>{dateLabel(day.date)}</span></span>
-    <span className="timesheet-duty" style={{ borderColor: day.scheduledDuty!.color || undefined }}><b>{day.scheduledDuty!.code}</b><span>{day.scheduledDuty!.name}</span></span>
+    <span className="timesheet-duty" style={dutyColorStyle(day.scheduledDuty!.color)}><b>{day.scheduledDuty!.code}</b><span>{day.scheduledDuty!.name}</span></span>
     <span className="timesheet-day-total"><small>Total</small><b>0h 00m</b></span>
     <span className="timesheet-day-state"><StatusPill tone={confirmation.state === 'confirmed' ? 'success' : confirmation.state === 'draft' ? 'gold' : 'neutral'} className={`timesheet-state ${confirmation.state}`}>{confirmation.label}</StatusPill></span>
   </article>
   return <article className={`timesheet-day${day.state === 'confirmed' ? ' confirmed' : ''}${day.rosterConflict ? ' roster-conflict' : ''}`}>
     <button type="button" className="timesheet-day-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(current => !current)}>
       <span className="timesheet-day-date"><b>{day.weekday}</b><span>{dateLabel(day.date)}</span></span>
-      {day.scheduledDuty ? <span className="timesheet-duty" style={{ borderColor: day.scheduledDuty.color || undefined }}><b>{day.scheduledDuty.code}</b><span>{day.scheduledDuty.name}</span>{day.rosterConflict && <em>Recorded work · review</em>}</span> : <span className="timesheet-duty unassigned"><b>—</b><span>No roster assignment</span></span>}
+      {day.scheduledDuty ? <span className="timesheet-duty" style={dutyColorStyle(day.scheduledDuty.color)}><b>{day.scheduledDuty.code}</b><span>{day.scheduledDuty.name}</span>{day.rosterConflict && <em>Recorded work · review</em>}</span> : <span className="timesheet-duty unassigned"><b>—</b><span>No roster assignment</span></span>}
       <span className="timesheet-day-shifts"><small>Recorded shifts</small><b>{firstShiftSummary}<i>/</i>{secondShiftSummary}</b></span>
       <span className="timesheet-day-total"><small>Total</small><b>{totalPreview === null ? 'Check times' : hours(totalPreview)}</b></span>
       <span className="timesheet-day-ot"><small>Manual OT</small><b>{form.overtime?.duration || '00:00'}</b>{day.overtime.status && <StatusPill tone={overtimeTone} className={`timesheet-overtime-status ${day.overtime.status}`}>{day.overtime.status}</StatusPill>}</span>
