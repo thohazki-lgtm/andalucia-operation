@@ -126,7 +126,7 @@ try {
     }
     $apiCommand = "`"$tsxCommand`" `"$recoveryBootstrap`" --source-root `"$runtimeSourceRoot`" --canonical-root `"$projectRoot`" --authorization-id `"$RecoveryAuthorizationId`""
     $clientCommand = "`"$viteCommand`" --host 127.0.0.1 --port 5173 --strictPort `"$runtimeSourceRoot`""
-    & $concurrentlyCommand -k -n api,client -c blue,cyan $apiCommand $clientCommand 2>&1 | Tee-Object -FilePath $runtimeOutputLog -Append
+    & $concurrentlyCommand -n api,client -c blue,cyan $apiCommand $clientCommand 2>&1 | Tee-Object -FilePath $runtimeOutputLog -Append
     $runtimeExit = $LASTEXITCODE
   } else {
     foreach ($runtimeDependency in @($tsxCommand, $viteCommand, $concurrentlyCommand)) {
@@ -137,7 +137,10 @@ try {
     $attempt = 0
     do {
       $attempt += 1
-      & $concurrentlyCommand -k -n api,client -c blue,cyan $apiCommand $clientCommand 2>&1 | Tee-Object -FilePath $runtimeOutputLog -Append
+      # Do not couple the frontend and canonical backend lifecycles. Without
+      # -k, an ordinary Vite exit cannot terminate the database owner, while
+      # the guarded stop handshake still closes both components deliberately.
+      & $concurrentlyCommand -n api,client -c blue,cyan $apiCommand $clientCommand 2>&1 | Tee-Object -FilePath $runtimeOutputLog -Append
       $runtimeExit = $LASTEXITCODE
       if ($runtimeExit -eq 0) { break }
       $retryFatal = Get-FirstFatalRuntimeLine $runtimeOutputLog

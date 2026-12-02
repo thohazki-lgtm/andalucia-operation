@@ -31,9 +31,17 @@ assert.match(startup, /identity\.storeId -ne 'andalucia-canonical-live'/)
 assert.match(startup, /Health\.database\.status -notin @\('HEALTHY','BACKUP_RECOMMENDED'\)/)
 assert.match(startup, /NORMAL_START_DATABASE_NOT_HEALTHY/)
 assert.match(startup, /GetActiveTcpListeners/)
+assert.match(startup, /BeginConnect\(\$address,\$port/)
+assert.doesNotMatch(startup, /NORMAL_START_LISTENER_INSPECTION_FAILED/)
 assert.match(startup, /ALREADY_RUNNING/)
 assert.match(startup, /managerPasswordRequired = \$false/)
 assert.match(startup, /Start-ScheduledTask -TaskName \$taskName/)
+assert.match(startup, /RECOVER_FRONTEND_ONLY/)
+assert.match(startup, /RECOVER_BACKEND_ONLY/)
+assert.match(startup, /Start-AndaluciaApprovedComponent/)
+assert.match(startup, /NORMAL_START_DATABASE_OWNERSHIP_REQUIRES_REVIEW/)
+assert.match(startup, /runtime-schema-activation-control\.ts/)
+assert.match(startup, /Start-Process[^\n]+-WindowStyle Hidden/)
 assert.match(startup, /NORMAL_START_HEALTH_TIMEOUT/)
 assert.match(startup, /Get-AndaluciaStartupDiagnostic\.ps1/)
 assert.ok(startup.indexOf('Get-AndaluciaApprovedSourceState') < startup.indexOf('Start-ScheduledTask'))
@@ -64,5 +72,8 @@ console.log(JSON.stringify({
   protectedActivationNotInvoked: true,
   atLogonAutomationPreserved: true,
   oneClickFallbackPrepared: true,
+  frontendOnlyRecoveryPrepared: true,
+  backendReleasedOwnershipRecoveryPrepared: true,
+  restrictedListenerFallbackPrepared: true,
   canonicalDatabaseTouched: false,
 }, null, 2))

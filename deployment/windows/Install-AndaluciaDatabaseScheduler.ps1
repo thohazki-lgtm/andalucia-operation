@@ -16,6 +16,7 @@ $shutdownSignalScript = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deploymen
 $shutdownServiceInstaller = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\Install-AndaluciaWindowsShutdownService.ps1'))
 $sourceResolver = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\Resolve-AndaluciaApprovedSource.ps1'))
 $normalStartupCommand = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\Start-AndaluciaOperation.cmd'))
+$reliabilityModule = [IO.Path]::GetFullPath((Join-Path $sourceRoot 'deployment\windows\AndaluciaRuntimeReliability.psm1'))
 $exportRoot = Join-Path $projectRoot '.backups\.db2\scheduler\task-exports'
 $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $runtimeName = 'ANDALUCIA OPERATION - Guarded Application'
@@ -88,7 +89,7 @@ function Set-RuntimeTaskHardTerminateProtection {
   $folder.RegisterTaskDefinition($runtimeName, $definition, $taskCreateOrUpdate, $currentUser, $null, $taskLogonInteractiveToken, $null) | Out-Null
 }
 
-foreach ($path in @($jobScript, $runtimeScript, $shutdownScript, $shutdownSignalScript, $shutdownServiceInstaller, $sourceResolver,$normalStartupCommand)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "SCHEDULER_SCRIPT_MISSING:$path" } }
+foreach ($path in @($jobScript, $runtimeScript, $shutdownScript, $shutdownSignalScript, $shutdownServiceInstaller, $sourceResolver,$normalStartupCommand,$reliabilityModule)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "SCHEDULER_SCRIPT_MISSING:$path" } }
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot '.data\postgres\PG_VERSION') -PathType Leaf)) { throw 'ANDALUCIA_CANONICAL_STORE_MISSING' }
 $approvedSource = Assert-ApprovedCheckout
 if ($ApprovedSha -and $approvedSource.Sha -ne $ApprovedSha.ToLowerInvariant()) { throw "SCHEDULER_APPROVED_SOURCE_SHA_MISMATCH:$($approvedSource.Sha):$($ApprovedSha.ToLowerInvariant())" }
@@ -99,7 +100,8 @@ $runtimeScript = Join-Path $runtimeSourceRoot 'deployment\windows\Start-Andaluci
 $runtimeJobScript = Join-Path $runtimeSourceRoot 'deployment\windows\Invoke-AndaluciaDatabaseJob.ps1'
 $runtimeShutdownServiceInstaller = Join-Path $runtimeSourceRoot 'deployment\windows\Install-AndaluciaWindowsShutdownService.ps1'
 $runtimeNormalStartupCommand = Join-Path $runtimeSourceRoot 'deployment\windows\Start-AndaluciaOperation.cmd'
-foreach ($path in @($runtimeScript,$runtimeJobScript,$runtimeShutdownServiceInstaller,$runtimeNormalStartupCommand)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "RUNTIME_SOURCE_SCRIPT_MISSING:$path" } }
+$runtimeReliabilityModule = Join-Path $runtimeSourceRoot 'deployment\windows\AndaluciaRuntimeReliability.psm1'
+foreach ($path in @($runtimeScript,$runtimeJobScript,$runtimeShutdownServiceInstaller,$runtimeNormalStartupCommand,$runtimeReliabilityModule)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "RUNTIME_SOURCE_SCRIPT_MISSING:$path" } }
 
 $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
 $commonSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)

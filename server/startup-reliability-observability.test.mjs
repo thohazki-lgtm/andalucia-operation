@@ -46,6 +46,8 @@ try {
   assert.match(diagnosticSource, /Get-ListenerOwnership 5173/)
   assert.match(diagnosticSource, /Get-AndaluciaApprovedSourceState/)
   assert.match(diagnosticSource, /RUNTIME_TERMINATED_WITHOUT_FINAL_RECORD/)
+  assert.match(diagnosticSource, /Test-AndaluciaScheduledTaskRunning/)
+  assert.match(diagnosticSource, /frontend\.status -eq 'HEALTHY'[\s\S]*backend\.status -eq 'HEALTHY'/)
 
   const canonicalFixture = join(fixture, 'canonical')
   const sourceFixture = join(fixture, 'runtime-source')
