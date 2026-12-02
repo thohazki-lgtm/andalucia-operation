@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 const app = await readFile('src/App.tsx', 'utf8')
+const myTimesheet = await readFile('src/my-timesheet.tsx', 'utf8')
 const styles = await readFile('src/styles.css', 'utf8')
 const corporateTheme = await readFile('src/corporate-theme.css', 'utf8')
 const server = await readFile('server/index.ts', 'utf8')
@@ -34,7 +35,11 @@ assert.match(styles, /\.employee-staff-section-bar \.staff-section-tabs button:n
 assert.match(styles, /\.employee-profile-submodule \.employee-inline-profile-card\.staff-profile-drawer\{[\s\S]*?width:100%;max-width:none/)
 assert.match(styles, /\.employee-staff-timesheet\{[\s\S]*?width:100%;max-width:none[\s\S]*?border:1px solid #9bcbb4[\s\S]*?background:linear-gradient\(145deg,#e3f4e9 0%,#f2faf4 100%\)/)
 assert.match(styles, /\.employee-staff-section-title\{[\s\S]*?background:linear-gradient\(90deg,#083f36 0%,#0c5c4d 52%,#15735e 100%\)/)
-assert.match(styles, /\.employee-staff-timesheet \.timesheet-summary b\{font-family:var\(--ao-font-ui\);font-variant-numeric:tabular-nums\}/)
+assert.match(styles, /\.employee-staff-timesheet \.timesheet-summary b\{font-family:'AO Good Sans','Good Sans',Arial,sans-serif;font-variant-numeric:lining-nums proportional-nums\}/)
+assert.match(styles, /\.employee-staff-timesheet :is\([^}]+\.timesheet-summary b,[^}]+\.timesheet-day-shifts b,[^}]+input\[type='month'\][^}]+\)\{font-family:'AO Good Sans','Good Sans',Arial,sans-serif!important;font-feature-settings:'zero' 0,'lnum' 1,'tnum' 0,'pnum' 1;/, 'Timesheet figures and time values must use non-slashed Good Sans numerals.')
+assert.match(myTimesheet, /const dutyColorStyle = \(color\?: string \| null\)[\s\S]*?backgroundColor, borderColor: backgroundColor, color: readableDutyText\(backgroundColor\)/, 'Timesheet duty chips must use each configured Duty Code color with readable text.')
+assert.equal(myTimesheet.match(/style=\{dutyColorStyle\(day\.scheduledDuty!?\.color\)\}/g)?.length, 2, 'Working and non-working Timesheet duty chips must both use configured Duty Code colors.')
+assert.match(styles, /\.employee-staff-timesheet \.timesheet-duty :is\(b,span,em\)\{color:inherit\}/, 'Duty Code and name text must inherit the readable configured-color contrast.')
 assert.match(styles, /\.employee-staff-section-title h2\{[\s\S]*?font:600 28px\/1\.1 var\(--ao-font-ui\)/, 'The embedded Timesheet heading must use Good Sans.')
 assert.match(styles, /\.employee-staff-timesheet \.timesheet-hero h2\{font-family:var\(--ao-font-ui\)\}/, 'The employee name heading must use Good Sans.')
 assert.match(styles, /\.employee-staff-timesheet \.timesheet-state\.confirmed\{border-color:#d6b66d;background:#f8f0d9;color:#74571d\}/, 'Confirmed Timesheet pills must use the approved gold palette.')

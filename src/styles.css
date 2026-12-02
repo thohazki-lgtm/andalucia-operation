@@ -739,17 +739,18 @@ main{min-width:0}
 .employee-staff-timesheet .timesheet-hero .eyebrow{color:#17634f}
 .employee-staff-timesheet .timesheet-hero h2{font-family:var(--ao-font-ui)}
 .employee-staff-timesheet .timesheet-summary span{border-color:#acd6c0;background:#e7f5ec;box-shadow:inset 0 2px #cae7d6}
-.employee-staff-timesheet .timesheet-summary b{font-family:var(--ao-font-ui);font-variant-numeric:tabular-nums}
+.employee-staff-timesheet .timesheet-summary b{font-family:'AO Good Sans','Good Sans',Arial,sans-serif;font-variant-numeric:lining-nums proportional-nums}
 .employee-staff-timesheet :is(.timesheet-day,.timesheet-shifts fieldset,.timesheet-overtime-entry,.timesheet-lock-note){border-color:#acd6c0}
 .employee-staff-timesheet :is(.timesheet-day-toggle:hover,.timesheet-day-toggle[aria-expanded=true],.timesheet-overtime-entry,.timesheet-lock-note,.timesheet-correction-note){background:#edf8f1}
 .employee-staff-timesheet .timesheet-day.confirmed{border-left-color:#4d9b78}
 .employee-staff-timesheet .timesheet-day-toggle[aria-expanded=true]{border-bottom-color:#c5e1d1}
 .employee-staff-timesheet .timesheet-day-toggle:focus-visible{outline-color:#63a987}
-.employee-staff-timesheet .timesheet-duty{border-left-color:#4d9b78;background:#e5f3ea}
+.employee-staff-timesheet .timesheet-duty{border-left-color:currentColor;background:#eef2f4}
+.employee-staff-timesheet .timesheet-duty :is(b,span,em){color:inherit}
 .employee-staff-timesheet .timesheet-day-shifts i{color:#4d8f72}
 .employee-staff-timesheet .timesheet-day-details>footer{border-top-color:#c5e1d1}
 .employee-staff-timesheet .timesheet-correction-note{border-left-color:#4d9b78;color:#315f50}
-.employee-staff-timesheet :is(.timesheet-summary b,.timesheet-day-date b,.timesheet-day-shifts b,.timesheet-day-total b,.timesheet-day-ot>b,.timesheet-day-details>footer strong,input[type='month'],input[type='time']){font-family:var(--ao-font-ui)}
+.employee-staff-timesheet :is(.timesheet-hero>div>p:not(.eyebrow),.timesheet-summary b,.timesheet-day-date b,.timesheet-day-date span,.timesheet-day-shifts b,.timesheet-day-total b,.timesheet-day-ot>b,.timesheet-day-details>footer strong,input[type='month'],input[type='time'],.timesheet-time-input){font-family:'AO Good Sans','Good Sans',Arial,sans-serif!important;font-feature-settings:'zero' 0,'lnum' 1,'tnum' 0,'pnum' 1;font-synthesis:none;font-variant-numeric:lining-nums proportional-nums}
 .employee-staff-timesheet .timesheet-state.confirmed{border-color:#d6b66d;background:#f8f0d9;color:#74571d}
 @media(max-width:700px){
  .employee-staff-section-bar .staff-section-tabs{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
