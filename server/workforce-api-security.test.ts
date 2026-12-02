@@ -14,10 +14,14 @@ for (const needle of [
 ]) assert(route(needle).includes('authorizedStaffContext(request)'), `${needle} must require authenticated, outlet-scoped Staff permission.`)
 
 for (const needle of [
-  "request.method === 'GET' && url.pathname === '/api/roster'",
   "request.method === 'GET' && url.pathname === '/api/attendance'",
   "request.method === 'GET' && url.pathname === '/api/config/attendance-statuses'"
 ]) assert(route(needle).includes('authorizedWorkforceContext(request)'), `${needle} must require authenticated, outlet-scoped Duty Roster permission.`)
+
+for (const needle of [
+  "request.method === 'GET' && url.pathname === '/api/roster'",
+  "request.method === 'GET' && url.pathname === '/api/roster/month-states'"
+]) assert(route(needle).includes('authorizedRosterReadContext(request)'), `${needle} must require the authenticated, outlet-scoped roster read policy.`)
 
 assert(route("request.method === 'GET' && accumulatedOffBalanceMatch").includes('authorizedWorkforceContext(request)'), 'Accumulated OFF balance must require authenticated, outlet-scoped Duty Roster permission.')
 
@@ -47,6 +51,7 @@ for (const needle of [
 
 assert.match(source, /async function authorizedStaffContext[\s\S]*?requireAuthenticatedUser\(request, auth\)[\s\S]*?requireOutletPermission\(principal, 'manage_staff', outlet\.id\)/)
 assert.match(source, /async function authorizedWorkforceContext[\s\S]*?requireAuthenticatedUser\(request, auth\)[\s\S]*?requireOutletPermission\(principal, 'manage_duty_roster', outlet\.id\)/)
+assert.match(source, /async function authorizedRosterReadContext[\s\S]*?requireAuthenticatedUser\(request, auth\)[\s\S]*?permissionKeys\.includes\('manage_duty_roster'\)[\s\S]*?!principal\.staffId[\s\S]*?requireOutletPermission\(principal, 'view_own_roster', outlet\.id\)[\s\S]*?requireOutletPermission\(principal, 'view_staff_directory', outlet\.id\)/)
 assert.doesNotMatch(route("request.method === 'PUT' && attendanceMatch"), /staffId:\s*input\.staffId/)
 
 console.log(JSON.stringify({
@@ -57,4 +62,5 @@ console.log(JSON.stringify({
   staffMembershipMutationsRequireTrustedOrigin: true,
   clientAttendanceStaffIdentityIgnored: true,
   managerPermissionsOutletScoped: true
+  ,staffRosterReadsRequireLinkedProfileAndSafeDirectory: true
 }, null, 2))
