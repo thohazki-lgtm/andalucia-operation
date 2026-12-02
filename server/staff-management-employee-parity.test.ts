@@ -28,14 +28,18 @@ assert.match(app, /const staffDragHandle = \(person: Staff\) => canManageStaff \
 assert.match(app, /readOnly && !isOwnProfile \? \[\['Name'/)
 assert.match(app, /isOwnProfile && employeeLeave \? <EmployeeProfileLeaveAvailability/)
 
-assert.match(styles, /\.employee-staff-section-bar \.staff-section-tabs\{[\s\S]*?grid-template-columns:repeat\(3,minmax\(0,220px\)\);width:min\(100%,682px\)/)
+assert.match(styles, /\.employee-staff-section-bar \.staff-section-tabs\{[\s\S]*?grid-template-columns:repeat\(2,minmax\(0,1fr\)\);width:100%/)
 assert.match(styles, /\.employee-staff-section-bar \.staff-section-tabs button\{width:100%;max-width:none\}/)
+assert.match(styles, /\.employee-staff-section-bar \.staff-section-tabs button:nth-child\(3\)\{grid-column:1\/-1\}/, 'The employee Timesheet control must span the full navigation width.')
 assert.match(styles, /\.employee-profile-submodule \.employee-inline-profile-card\.staff-profile-drawer\{[\s\S]*?width:100%;max-width:none/)
 assert.match(styles, /\.employee-staff-timesheet\{[\s\S]*?width:100%;max-width:none[\s\S]*?border:1px solid #9bcbb4[\s\S]*?background:linear-gradient\(145deg,#e3f4e9 0%,#f2faf4 100%\)/)
 assert.match(styles, /\.employee-staff-section-title\{[\s\S]*?background:linear-gradient\(90deg,#083f36 0%,#0c5c4d 52%,#15735e 100%\)/)
 assert.match(styles, /\.employee-staff-timesheet \.timesheet-summary b\{font-family:var\(--ao-font-ui\);font-variant-numeric:tabular-nums\}/)
+assert.match(styles, /\.employee-staff-section-title h2\{[\s\S]*?font:600 28px\/1\.1 var\(--ao-font-ui\)/, 'The embedded Timesheet heading must use Good Sans.')
+assert.match(styles, /\.employee-staff-timesheet \.timesheet-hero h2\{font-family:var\(--ao-font-ui\)\}/, 'The employee name heading must use Good Sans.')
+assert.match(styles, /\.employee-staff-timesheet \.timesheet-state\.confirmed\{border-color:#d6b66d;background:#f8f0d9;color:#74571d\}/, 'Confirmed Timesheet pills must use the approved gold palette.')
 assert.doesNotMatch(styles.match(/\.employee-staff-timesheet\{[^}]+\}/)?.[0] || '', /gold|#fbf7e9|#c9ad6c/i, 'The employee Timesheet wrapper must not retain gold or cream styling.')
-assert.match(styles, /@media\(max-width:700px\)\{[\s\S]*?\.employee-staff-section-bar \.staff-section-tabs\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\);width:100%\}/)
+assert.match(styles, /@media\(max-width:700px\)\{[\s\S]*?\.employee-staff-section-bar \.staff-section-tabs\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);width:100%\}/)
 assert.match(corporateTheme, /\.staff-profile-header/)
 
 assert.match(server, /if \(request\.method === 'POST' && url\.pathname === '\/api\/staff'\) \{ assertTrustedOrigin\(request\); const context = await authorizedStaffContext\(request\)/)
@@ -46,4 +50,4 @@ const timesheetRender = app.match(/page === 'My Timesheet'[^\n]+/)?.[0] || ''
 assert.match(timesheetRender, /<MyTimesheetPage/)
 assert.doesNotMatch(timesheetRender, /ManagerTimesheets/)
 
-console.log(JSON.stringify({ threeEqualTabs: ['Team Directory', 'My Profile', 'Timesheet'], directoryContentIsolated: true, profileContentIsolated: true, timesheetContentIsolated: true, sharedProfilePopup: true, permanentProfileRemovedFromDirectory: true, employeeMutationsHidden: true, employeeMutationApisProtected: true, colleagueFieldsRedacted: true, managerPathPreserved: true, myTimesheetUnchanged: true }, null, 2))
+console.log(JSON.stringify({ employeeTabs: { firstRow: ['Team Directory', 'My Profile'], fullWidthSecondRow: 'Timesheet' }, directoryContentIsolated: true, profileContentIsolated: true, timesheetContentIsolated: true, timesheetTypography: 'Good Sans', confirmedPill: 'gold', sharedProfilePopup: true, permanentProfileRemovedFromDirectory: true, employeeMutationsHidden: true, employeeMutationApisProtected: true, colleagueFieldsRedacted: true, managerPathPreserved: true, myTimesheetUnchanged: true }, null, 2))
