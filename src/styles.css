@@ -730,7 +730,7 @@ main{min-width:0}
 .employee-profile-submodule .staff-profile-meta span+span{border-left-color:#ffffff4d;color:#f4e5be}
 .employee-profile-submodule .employee-inline-profile-card>.staff-profile-header>.staff-status{border-color:#d6b66d!important;background:#f8f0d9;color:#164a40!important}
 .employee-profile-submodule .employee-inline-profile-card>footer{justify-content:flex-start;border-top-color:var(--ao-staff-gold);background:#f8f1df}
-.employee-staff-timesheet{box-sizing:border-box;width:100%;max-width:none;min-width:0;margin-top:18px;padding:0 18px 18px;border:1px solid #9bcbb4;border-radius:14px;background:linear-gradient(145deg,#e3f4e9 0%,#f2faf4 100%);box-shadow:0 12px 30px #082f3420;font-family:var(--ao-font-ui)}
+.employee-staff-timesheet{box-sizing:border-box;width:100%;max-width:none;min-width:0;margin-top:18px;padding:0 18px 18px;border:1px solid var(--ao-staff-gold);border-top-width:4px;border-radius:14px;background:linear-gradient(145deg,#dff2e6 0%,#eef8f1 100%);box-shadow:0 12px 30px #082f3420;font-family:var(--ao-font-ui)}
 .employee-staff-section-title{margin:0 -18px 16px;padding:16px 20px 14px;border:0;border-radius:13px 13px 0 0;background:linear-gradient(90deg,#083f36 0%,#0c5c4d 52%,#15735e 100%)}
 .employee-staff-section-title .eyebrow{margin:0 0 5px;color:#cce9d8}
 .employee-staff-section-title h2{margin:0;color:#fff;font:600 28px/1.1 var(--ao-font-ui)}
@@ -741,9 +741,12 @@ main{min-width:0}
 .employee-staff-timesheet .timesheet-hero h2{font-family:var(--ao-font-ui)}
 .employee-staff-timesheet .timesheet-summary span{border:1px solid var(--ao-staff-gold);border-top-width:4px;background:#e7f5ec;box-shadow:0 5px 14px #082f3412}
 .employee-staff-timesheet .timesheet-summary b{font-family:'AO Good Sans','Good Sans',Arial,sans-serif;font-variant-numeric:lining-nums proportional-nums}
-.employee-staff-timesheet :is(.timesheet-day,.timesheet-shifts fieldset,.timesheet-overtime-entry,.timesheet-lock-note){border-color:#acd6c0}
-.employee-staff-timesheet .timesheet-day{border-color:var(--ao-staff-gold)!important;border-top-width:4px!important}
-.employee-staff-timesheet :is(.timesheet-day-toggle:hover,.timesheet-day-toggle[aria-expanded=true],.timesheet-overtime-entry,.timesheet-lock-note,.timesheet-correction-note){background:#edf8f1}
+.employee-staff-timesheet :is(.timesheet-day,.timesheet-shifts fieldset,.timesheet-overtime-entry,.timesheet-lock-note){border-color:var(--ao-staff-gold)}
+.employee-staff-timesheet .timesheet-day{border-color:var(--ao-staff-gold)!important;border-top-width:4px!important;background:#e8f5ec}
+.employee-staff-timesheet :is(.timesheet-day-toggle,.timesheet-day-readonly,.timesheet-day-details){background:#e8f5ec}
+.employee-staff-timesheet :is(.timesheet-day-toggle:hover,.timesheet-day-toggle[aria-expanded=true],.timesheet-day-details,.timesheet-overtime-entry,.timesheet-lock-note,.timesheet-correction-note){background:#edf8f1}
+.employee-staff-timesheet :is(.timesheet-shifts fieldset,.timesheet-overtime-entry,.timesheet-lock-note){border-width:1px;border-top-width:3px;background:#e3f3e8}
+.employee-staff-timesheet :is(input[type='month'],input[type='time'],.timesheet-time-input){border-color:#8db7a7;background:#f0f8f2}
 .employee-staff-timesheet .timesheet-day.confirmed{border-left-color:var(--ao-staff-gold)}
 .employee-staff-timesheet .timesheet-day-toggle[aria-expanded=true]{border-bottom-color:#c5e1d1}
 .employee-staff-timesheet .timesheet-day-toggle:focus-visible{outline-color:#63a987}
