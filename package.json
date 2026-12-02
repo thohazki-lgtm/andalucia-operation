@@ -46,6 +46,7 @@
     "test:startup-reliability-observability": "tsx server/startup-reliability-observability.test.mjs",
     "test:runtime-reliability-policy": "node server/runtime-reliability-policy.test.mjs",
     "test:windows-process-isolation": "node server/windows-process-lifecycle-isolation.test.mjs",
+    "test:fast-ui-development": "node server/fast-ui-development-security.test.mjs && node server/fast-ui-development-process-isolation.test.mjs",
     "test:api-connection-error": "tsx server/api-connection-error.test.ts",
     "test:normal-startup-mode": "node server/normal-startup-mode-security.test.mjs",
     "test:runtime-listener-preflight": "node server/runtime-listener-preflight-security.test.mjs",
