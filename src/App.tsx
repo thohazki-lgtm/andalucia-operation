@@ -171,7 +171,7 @@ function App() {
 {page === 'Dashboard' && accessiblePageSet.has(page) && <Dashboard employeeSafe={employeeSafeAccess} userDisplayName={user.displayName} staff={staff} dutyOptions={dutyOptions} bookingStatuses={configuration.bookingStatuses} occasionTypes={configuration.occasionTypes} maintenanceStatuses={configuration.maintenanceStatuses} onRoster={() => navigate('Duty Roster')} onBookings={() => navigate('Bookings')} onOccasions={() => navigate('Guest Occasions')} onTraining={() => navigate('Training')} onMaintenance={recordId => { if (!accessiblePageSet.has('Maintenance')) return; setMaintenanceTargetId(recordId); setPage('Maintenance') }} />}
 {page === 'Staff Management' && accessiblePageSet.has(page) && <StaffManagement staff={staff} configuration={configuration} loading={staffLoading} error={staffError} onRetry={loadStaff} onSave={updateStaff} onReorder={reorderStaff} onToast={setToast} onAddStaff={() => setShowStaff(true)} onOpenLeaveHistory={staffId => { if (!accessiblePageSet.has('Leave Planner')) return; setLeavePlannerTarget({ view: 'history', staffId }); setPage('Leave Planner') }} onSectionContextChange={setStaffPageContext} canManageStaff={user.permissionKeys.includes('manage_staff')} canManageMembership={user.permissionKeys.includes('manage_staff_membership_baseline')} canManageAccounts={user.permissionKeys.includes('manage_users')} canManageTimesheets={user.permissionKeys.includes('manage_timesheets')} readOnly={employeeSafeAccess} selfStaffId={user.staffId} />}
  {page === 'Duty Roster' && accessiblePageSet.has(page) && <DutyRosterPage staff={staff} dutyOptions={dutyOptions} positions={configuration.positions} onToast={setToast} onDirtyChange={setRosterUnsaved} onSaveDutyCode={option => saveStaffConfiguration('duty-codes', option)} onReorderDutyCodes={reorderDutyCodes} onRemoveDutyCode={removeDutyCode} readOnly={employeeSafeAccess} />}
-{page === 'Leave Planner' && accessiblePageSet.has(page) && (employeeSafeAccess ? <EmployeeSafeModule page={page} /> : <LeavePlannerWorkspace staff={staff} configuration={configuration} onActivateDutyCode={activateDutyCode} initialView={leavePlannerTarget?.view} initialStaffId={leavePlannerTarget?.staffId} />)}
+{page === 'Leave Planner' && accessiblePageSet.has(page) && <LeavePlannerWorkspace staff={staff} configuration={configuration} onActivateDutyCode={activateDutyCode} initialView={leavePlannerTarget?.view} initialStaffId={leavePlannerTarget?.staffId} selfStaffId={employeeSafeAccess ? user.staffId : null} />}
 {page === 'Training' && accessiblePageSet.has(page) && (employeeSafeAccess ? <EmployeeSafeModule page={page} /> : <TrainingPage staff={staff} configuration={{ categories: configuration.trainingCategories, statuses: configuration.trainingStatuses, attendanceStatuses: configuration.trainingAttendanceStatuses, ...trainingCustomization }} onToast={setToast} />)}
 {page === 'Bookings' && accessiblePageSet.has(page) && (employeeSafeAccess ? <EmployeeSafeModule page={page} /> : <BookingsPage staff={staff} configuration={{ statuses: configuration.bookingStatuses, sources: configuration.bookingSources, tables: configuration.restaurantTables, tableRanges: configuration.restaurantTableRanges, walkInFields: configuration.bookingWalkInFields, occasionTypes: configuration.occasionTypes }} onToast={setToast} initialBooking={reportBooking} />)}
 {page === 'Guest Occasions' && accessiblePageSet.has(page) && (employeeSafeAccess ? <EmployeeSafeModule page={page} /> : <GuestOccasionsPage staff={staff} configuration={{ types: configuration.occasionTypes, statuses: configuration.occasionStatuses, tables: configuration.restaurantTables }} onToast={setToast} />)}
@@ -594,10 +594,12 @@ function Roster({ staff, dutyOptions, positions, onToast, onDirtyChange, readOnl
 </>
 }
 type LeavePlannerSection = 'planner' | 'history' | 'leave-types' | 'entitlement-policies' | 'employee-entitlements' | 'public-holidays'
-function LeavePlannerWorkspace({ staff, configuration, onActivateDutyCode, initialView, initialStaffId }: { staff: Staff[]; configuration: typeof config; onActivateDutyCode: (code: string) => Promise<void>; initialView?: 'planner' | 'history'; initialStaffId?: string }) {
+function LeavePlannerWorkspace({ staff, configuration, onActivateDutyCode, initialView, initialStaffId, selfStaffId = null }: { staff: Staff[]; configuration: typeof config; onActivateDutyCode: (code: string) => Promise<void>; initialView?: 'planner' | 'history'; initialStaffId?: string; selfStaffId?: string | null }) {
  const [section, setSection] = useState<LeavePlannerSection>(initialView || 'planner')
  useEffect(() => { if (initialView) setSection(initialView) }, [initialView, initialStaffId])
- const tabs = [
+ const tabs = selfStaffId ? [
+  { id: 'planner' as const, label: 'Planner' }
+ ] : [
   { id: 'planner' as const, label: 'Planner' },
   { id: 'employee-entitlements' as const, label: 'Employee Entitlements' },
   { id: 'history' as const, label: 'Leave History' },
@@ -608,11 +610,11 @@ function LeavePlannerWorkspace({ staff, configuration, onActivateDutyCode, initi
  return <section className="leave-planner-workspace">
   <nav className="leave-planner-module-tabs" aria-label="Leave Planner sections">{tabs.map(tab => <button type="button" key={tab.id} className={section === tab.id ? 'active' : ''} aria-current={section === tab.id ? 'page' : undefined} onClick={() => setSection(tab.id)}>{tab.label}</button>)}</nav>
   <div className="leave-planner-module-content">
-   {(section === 'planner' || section === 'history') && <LeavePlannerPanel staff={staff} dutyOptions={configuration.dutyCodes} initialStaffId={section === 'history' ? initialStaffId : undefined} view={section} hideTabs />}
-   {section === 'leave-types' && <LeaveTypesPanel dutyCodes={configuration.dutyCodes} onActivate={onActivateDutyCode} />}
-   {section === 'entitlement-policies' && <EntitlementPoliciesPanel />}
-   {section === 'employee-entitlements' && <StaffEntitlementsManager />}
-   {section === 'public-holidays' && <PublicHolidaySettingsManager />}
+    {(section === 'planner' || section === 'history') && <LeavePlannerPanel staff={staff} dutyOptions={configuration.dutyCodes} initialStaffId={section === 'history' ? initialStaffId : undefined} view={section} hideTabs selfStaffId={selfStaffId} />}
+    {!selfStaffId && section === 'leave-types' && <LeaveTypesPanel dutyCodes={configuration.dutyCodes} onActivate={onActivateDutyCode} />}
+    {!selfStaffId && section === 'entitlement-policies' && <EntitlementPoliciesPanel />}
+    {!selfStaffId && section === 'employee-entitlements' && <StaffEntitlementsManager />}
+    {!selfStaffId && section === 'public-holidays' && <PublicHolidaySettingsManager />}
   </div>
  </section>
 }

@@ -389,10 +389,10 @@ const server = createServer(async (request, response) => {
     if (request.method === 'GET' && url.pathname === '/api/config/guest-occasions') { await authorizedGuestOccasionsContext(request); return send(response, 200, await occasions.configuration()) }
     if (request.method === 'GET' && url.pathname === '/api/config/maintenance') { await authorizedMaintenanceContext(request); return send(response, 200, await maintenance.configuration()) }
     if (request.method === 'GET' && url.pathname === '/api/config/staff') { await authorizedStaffContext(request); return send(response, 200, await repository.configuration(), { 'Cache-Control': 'no-store' }) }
-    if (request.method === 'GET' && url.pathname === '/api/workforce/leave-planner') { const context = await authorizedWorkforceContext(request); const month = url.searchParams.get('month') || serviceDate().slice(0, 7); return send(response, 200, await leavePlanner.view(month, context.outlet.scopeKey), { 'Cache-Control': 'no-store' }) }
+    if (request.method === 'GET' && url.pathname === '/api/workforce/leave-planner') { const context = await authorizedLeavePlannerReadContext(request); const month = url.searchParams.get('month') || serviceDate().slice(0, 7); return send(response, 200, await leavePlanner.view(month, context.outlet.scopeKey), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'POST' && url.pathname === '/api/workforce/leave-planner/ph-semantics') { assertTrustedOrigin(request); const context = await authorizedWorkforceContext(request); await authorization.requirePermission(context.principal, 'manage_platform'); if (!context.principal.isOwner) throw new AuthorizationError('FORBIDDEN', 'Owner authority is required for protected PH semantic correction.'); return send(response, 200, await repository.correctPublicHolidaySemantics(context.principal), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'GET' && url.pathname === '/api/workforce/planned-leave') { const context = await authorizedWorkforceContext(request); const start = url.searchParams.get('start') || serviceDate(); const end = url.searchParams.get('end') || `${serviceDate().slice(0, 4)}-12-31`; return send(response, 200, await plannedLeave.list(context.outlet.id, start, end, url.searchParams.get('staffId') || undefined, url.searchParams.get('includeCancelled') !== 'false'), { 'Cache-Control': 'no-store' }) }
-    if (request.method === 'POST' && url.pathname === '/api/workforce/planned-leave') { assertTrustedOrigin(request); const context = await authorizedWorkforceContext(request); const input = await body(request) as PlannedLeaveWriteInput; return send(response, 201, await plannedLeave.create(input, { outletScopeId: context.outlet.id, actor: context.principal }), { 'Cache-Control': 'no-store' }) }
+    if (request.method === 'POST' && url.pathname === '/api/workforce/planned-leave') { assertTrustedOrigin(request); const input = await body(request) as PlannedLeaveWriteInput; const context = await authorizedPlannedLeaveCreateContext(request, input.staffId); const selfService = !context.principal.permissionKeys.includes('manage_duty_roster'); const safeInput = selfService ? { ...input, staffId: context.principal.staffId!, startDate: input.startDate, endDate: input.endDate, leaveType: 'annual_leave' as const, managerNote: '', accumulatedOffDaysAllocated: 0 } : input; if (selfService && input.staffId !== context.principal.staffId) throw new AuthorizationError('FORBIDDEN', 'Staff may book future leave only for their linked Staff profile.'); if (selfService && input.startDate <= serviceDate()) throw new AuthorizationError('FORBIDDEN', 'Staff self-service leave must begin after today.'); return send(response, 201, await plannedLeave.create(safeInput, { outletScopeId: context.outlet.id, actor: context.principal }), { 'Cache-Control': 'no-store' }) }
     const accumulatedOffBalanceMatch = url.pathname.match(/^\/api\/workforce\/accumulated-off\/([^/]+)\/balance$/)
     if (request.method === 'GET' && accumulatedOffBalanceMatch) { const context = await authorizedWorkforceContext(request); return send(response, 200, await accumulatedOff.balance(accumulatedOffBalanceMatch[1], context.outlet.id), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'POST' && url.pathname === '/api/workforce/accumulated-off/opening-balance') { assertTrustedOrigin(request); const context = await authorizedWorkforceContext(request); const input = await body(request) as { staffId?: string; days?: number; effectiveDate?: string; justification?: string; evidenceReference?: string }; return send(response, 201, await accumulatedOff.addOpeningBalance({ staffId: String(input.staffId || ''), days: Number(input.days), effectiveDate: String(input.effectiveDate || ''), justification: String(input.justification || ''), evidenceReference: String(input.evidenceReference || '') }, { outletScopeId: context.outlet.id, actor: context.principal }), { 'Cache-Control': 'no-store' }) }
@@ -596,6 +596,33 @@ async function authorizedRosterReadContext(request: import('node:http').Incoming
   if (!principal.staffId) throw new AuthorizationError('FORBIDDEN', 'This account is not linked to a Staff profile.')
   await authorization.requireOutletPermission(principal, 'view_own_roster', outlet.id)
   await authorization.requireOutletPermission(principal, 'view_staff_directory', outlet.id)
+  return { principal, outlet }
+}
+
+async function authorizedLeavePlannerReadContext(request: import('node:http').IncomingMessage) {
+  const principal = await requireAuthenticatedUser(request, auth)
+  const outlet = await outletMembership.findOutletByKey('andalucia')
+  if (!outlet?.active) throw new Error('The Andalucía Workforce outlet is unavailable.')
+  if (principal.permissionKeys.includes('manage_duty_roster')) {
+    await authorization.requireOutletPermission(principal, 'manage_duty_roster', outlet.id)
+    return { principal, outlet }
+  }
+  if (!principal.staffId) throw new AuthorizationError('FORBIDDEN', 'This account is not linked to a Staff profile.')
+  await authorization.requireOutletPermission(principal, 'view_own_leave', outlet.id)
+  await authorization.requireOutletPermission(principal, 'view_staff_directory', outlet.id)
+  return { principal, outlet }
+}
+
+async function authorizedPlannedLeaveCreateContext(request: import('node:http').IncomingMessage, staffId: string) {
+  const principal = await requireAuthenticatedUser(request, auth)
+  const outlet = await outletMembership.findOutletByKey('andalucia')
+  if (!outlet?.active) throw new Error('The Andalucía Workforce outlet is unavailable.')
+  if (principal.permissionKeys.includes('manage_duty_roster')) {
+    await authorization.requireOutletPermission(principal, 'manage_duty_roster', outlet.id)
+    return { principal, outlet }
+  }
+  if (!principal.staffId || principal.staffId !== staffId) throw new AuthorizationError('FORBIDDEN', 'Staff may book future leave only for their linked Staff profile.')
+  await authorization.requireOutletPermission(principal, 'book_own_future_leave', outlet.id)
   return { principal, outlet }
 }
 

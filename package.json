@@ -156,6 +156,7 @@
     "test:staff-management-ui": "tsx server/staff-management-ui-polish.test.ts",
     "test:staff-management-typography-visual": "tsx server/staff-management-typography-visual.test.ts",
     "test:staff-leave": "tsx server/staff-leave-records.test.ts",
+    "test:staff-leave-planner-self-service": "node server/staff-leave-planner-self-service.test.mjs",
     "test:leave-planner-r2": "tsx server/leave-planner-r2.test.ts",
     "test:leave-r2-authorization": "tsx server/annual-leave-r2-authorization.test.ts",
     "test:planned-leave-r2": "tsx server/planned-leave-r2.test.ts",
