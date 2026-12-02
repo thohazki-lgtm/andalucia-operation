@@ -1,24 +1,48 @@
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
-import { existsSync, mkdirSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 
-const runtimeDirectory = join(process.cwd(), '.runtime')
+// The guarded launcher runs Vite from an isolated, tracked-clean source root,
+// while shutdown coordination belongs to the canonical project root. Keep
+// ordinary development unchanged, but use the explicit canonical binding when
+// the approved launcher supplies it so both sides observe the same request.
+const runtimeDirectory = join(process.env.ANDALUCIA_CANONICAL_PROJECT_ROOT?.trim() || process.cwd(), '.runtime')
 const gracefulShutdownRequest = join(runtimeDirectory, 'frontend-shutdown.request')
+const frontendRuntimeIdentity = join(runtimeDirectory, 'frontend-runtime-identity.json')
 
 const gracefulFrontendShutdown = () => ({
   name: 'andalucia-graceful-frontend-shutdown',
-  configureServer(server: { close: () => Promise<void>; httpServer: { once: (event: string, callback: () => void) => void } | null }) {
+  configureServer(server: ViteDevServer) {
     mkdirSync(runtimeDirectory, { recursive: true })
     if (existsSync(gracefulShutdownRequest)) unlinkSync(gracefulShutdownRequest)
+    writeFileSync(frontendRuntimeIdentity, JSON.stringify({
+      version: 'andalucia-frontend-runtime-v1',
+      pid: process.pid,
+      startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      sourceRoot: process.cwd(),
+      sourceSha: process.env.ANDALUCIA_ACTIVE_SOURCE_SHA || null,
+      canonicalProjectRoot: process.env.ANDALUCIA_CANONICAL_PROJECT_ROOT || process.cwd(),
+      port: server.config.server.port || 5173,
+    }))
+    const removeOwnedIdentity = () => {
+      try {
+        const identity = JSON.parse(readFileSync(frontendRuntimeIdentity, 'utf8'))
+        if (identity.pid === process.pid) unlinkSync(frontendRuntimeIdentity)
+      } catch { /* A missing or replaced identity does not belong to this process. */ }
+    }
     const timer = setInterval(async () => {
       if (!existsSync(gracefulShutdownRequest)) return
       clearInterval(timer)
       await server.close()
+      removeOwnedIdentity()
       process.exit(0)
     }, 250)
-    server.httpServer?.once('close', () => clearInterval(timer))
+    server.httpServer?.once('close', () => {
+      clearInterval(timer)
+      removeOwnedIdentity()
+    })
   }
 })
 
