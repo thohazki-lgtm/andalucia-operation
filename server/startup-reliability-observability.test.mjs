@@ -38,7 +38,10 @@ try {
   assert.match(launcher, /ANDALUCIA_GUARDED_STARTUP_LOG/)
   assert.match(launcher, /Tee-Object -FilePath \$runtimeOutputLog/)
   assert.match(launcher, /firstFatal=/)
-  assert.match(launcher, /boundedMaximum=2/)
+  assert.match(launcher, /RUNTIME_COMPONENTS_STARTED/)
+  assert.match(launcher, /RUNTIME_COMPONENT_EXITED/)
+  assert.match(launcher, /siblingLeftRunning=true/)
+  assert.doesNotMatch(launcher, /boundedMaximum=2/)
 
   const diagnosticSource = await readFile(resolve('deployment/windows/Get-AndaluciaStartupDiagnostic.ps1'), 'utf8')
   assert.match(diagnosticSource, /http:\/\/\[::1\]:5173\//)

@@ -25,6 +25,7 @@ $viteCommand = Join-Path $projectRoot 'node_modules\.bin\vite.cmd'
 $concurrentlyCommand = Join-Path $projectRoot 'node_modules\.bin\concurrently.cmd'
 $recoveryBootstrap = Join-Path $runtimeSourceRoot 'server\recovery-runtime-bootstrap.mjs'
 $schemaActivationControl = Join-Path $runtimeSourceRoot 'server\runtime-schema-activation-control.ts'
+$processIsolationModule = Join-Path $runtimeSourceRoot 'deployment\windows\AndaluciaRuntimeProcessIsolation.psm1'
 
 function Write-StartupLog([string]$State, [string]$Detail) {
   New-Item -ItemType Directory -Path $startupLogRoot -Force | Out-Null
@@ -39,10 +40,6 @@ function Get-FirstFatalRuntimeLine([string]$Path) {
   if (-not $fatal) { $fatal = $lines | Select-Object -Last 1 }
   if (-not $fatal) { return 'runtime exited without captured output' }
   return (([string]$fatal) -replace '[\r\n;]+', ' ').Trim()
-}
-
-function Test-OrdinaryTransientRuntimeFailure([string]$Detail) {
-  return $Detail -match '(?i)(ECONNRESET|EPIPE|temporarily unavailable|resource temporarily unavailable|network name is no longer available)'
 }
 
 function Wait-StartupDependencies([int]$TimeoutSeconds = 90) {
@@ -129,26 +126,43 @@ try {
     & $concurrentlyCommand -n api,client -c blue,cyan $apiCommand $clientCommand 2>&1 | Tee-Object -FilePath $runtimeOutputLog -Append
     $runtimeExit = $LASTEXITCODE
   } else {
-    foreach ($runtimeDependency in @($tsxCommand, $viteCommand, $concurrentlyCommand)) {
+    foreach ($runtimeDependency in @($tsxCommand, $viteCommand, $processIsolationModule)) {
       if (-not (Test-Path -LiteralPath $runtimeDependency -PathType Leaf)) { throw "ANDALUCIA_RUNTIME_DEPENDENCY_MISSING:$runtimeDependency" }
     }
-    $apiCommand = "`"$tsxCommand`" `"$(Join-Path $runtimeSourceRoot 'server\index.ts')`""
-    $clientCommand = "`"$viteCommand`" --host 127.0.0.1 --port 5173 --strictPort `"$runtimeSourceRoot`""
-    $attempt = 0
-    do {
-      $attempt += 1
-      # Do not couple the frontend and canonical backend lifecycles. Without
-      # -k, an ordinary Vite exit cannot terminate the database owner, while
-      # the guarded stop handshake still closes both components deliberately.
-      & $concurrentlyCommand -n api,client -c blue,cyan $apiCommand $clientCommand 2>&1 | Tee-Object -FilePath $runtimeOutputLog -Append
-      $runtimeExit = $LASTEXITCODE
-      if ($runtimeExit -eq 0) { break }
-      $retryFatal = Get-FirstFatalRuntimeLine $runtimeOutputLog
-      $ownershipMarkerPresent = Test-Path -LiteralPath (Join-Path $canonicalData 'postmaster.pid')
-      if ($attempt -ge 2 -or $ownershipMarkerPresent -or -not (Test-OrdinaryTransientRuntimeFailure $retryFatal)) { break }
-      Write-StartupLog 'RETRYING' "attempt=$attempt;reason=$retryFatal;boundedMaximum=2"
-      Start-Sleep -Seconds 5
-    } while ($true)
+    Import-Module $processIsolationModule -Force
+    $apiOutputLog = "$runtimeOutputLog.api.log"
+    $apiErrorLog = "$runtimeOutputLog.api.err.log"
+    $clientOutputLog = "$runtimeOutputLog.client.log"
+    $clientErrorLog = "$runtimeOutputLog.client.err.log"
+    # Start the database-free frontend first. If it cannot start, the canonical
+    # backend is never opened. Once both launches succeed, each remains in its
+    # own Windows console boundary and the supervisor observes without killing
+    # either sibling.
+    $clientRuntime = Start-AndaluciaIsolatedRuntimeProcess -Name client -FilePath $viteCommand -ArgumentList @('--host','127.0.0.1','--port','5173','--strictPort',$runtimeSourceRoot) -WorkingDirectory $runtimeSourceRoot -StandardOutputPath $clientOutputLog -StandardErrorPath $clientErrorLog
+    $apiRuntime = Start-AndaluciaIsolatedRuntimeProcess -Name api -FilePath $tsxCommand -ArgumentList @((Join-Path $runtimeSourceRoot 'server\index.ts')) -WorkingDirectory $runtimeSourceRoot -StandardOutputPath $apiOutputLog -StandardErrorPath $apiErrorLog
+    Write-StartupLog 'RUNTIME_COMPONENTS_STARTED' "apiPid=$($apiRuntime.Process.Id);clientPid=$($clientRuntime.Process.Id);consoleIsolation=separate"
+    $reportedExits = @{}
+    while (-not ($apiRuntime.Process.HasExited -and $clientRuntime.Process.HasExited)) {
+      foreach ($runtime in @($apiRuntime,$clientRuntime)) {
+        if ($runtime.Process.HasExited -and -not $reportedExits.ContainsKey($runtime.Name)) {
+          $reportedExits[$runtime.Name] = $true
+          Write-StartupLog 'RUNTIME_COMPONENT_EXITED' "component=$($runtime.Name);pid=$($runtime.Process.Id);exitCode=$($runtime.Process.ExitCode);siblingLeftRunning=true"
+        }
+      }
+      Start-Sleep -Milliseconds 500
+    }
+    foreach ($runtime in @($apiRuntime,$clientRuntime)) {
+      if (-not $reportedExits.ContainsKey($runtime.Name)) {
+        Write-StartupLog 'RUNTIME_COMPONENT_EXITED' "component=$($runtime.Name);pid=$($runtime.Process.Id);exitCode=$($runtime.Process.ExitCode);siblingLeftRunning=true"
+      }
+    }
+    $runtimeExit = if ($apiRuntime.Process.ExitCode -ne 0) { $apiRuntime.Process.ExitCode } else { $clientRuntime.Process.ExitCode }
+    foreach ($componentLog in @($apiOutputLog,$apiErrorLog,$clientOutputLog,$clientErrorLog)) {
+      if (Test-Path -LiteralPath $componentLog -PathType Leaf) {
+        Add-Content -LiteralPath $runtimeOutputLog -Value ("--- {0} ---" -f $componentLog) -Encoding UTF8
+        Get-Content -LiteralPath $componentLog -ErrorAction SilentlyContinue | Add-Content -LiteralPath $runtimeOutputLog -Encoding UTF8
+      }
+    }
   }
   if ($runtimeExit -ne 0) {
     $responseRoot = Join-Path $projectRoot '.backups\.db2\scheduler\control\responses'
