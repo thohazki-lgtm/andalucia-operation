@@ -50,7 +50,47 @@ const permissionNames: Array<[AuthorizationPermissionKey, string, string]> = [
   ['view_maintenance', 'View Maintenance', 'View operational maintenance issues without administration.'],
   ['view_staff_reports', 'View Staff Reports', 'View non-financial operational reports without manager controls.']
 ]
-const permissionDefinitions: AuthorizationPermission[] = permissionNames.map(([key, displayName, description], index) => ({ id: `00000000-0000-4000-8000-${String(2001 + index).padStart(12, '0')}`, key, displayName, description, active: true }))
+const permissionIds: Record<AuthorizationPermissionKey, string> = {
+  manage_platform: '00000000-0000-4000-8000-000000002001',
+  manage_outlets: '00000000-0000-4000-8000-000000002002',
+  manage_users: '00000000-0000-4000-8000-000000002003',
+  manage_roles_permissions: '00000000-0000-4000-8000-000000002004',
+  manage_staff: '00000000-0000-4000-8000-000000002005',
+  manage_staff_membership: '00000000-0000-4000-8000-000000002006',
+  manage_staff_membership_baseline: '00000000-0000-4000-8000-000000002007',
+  approve_staff_membership_baseline: '00000000-0000-4000-8000-000000002008',
+  reopen_staff_membership_baseline: '00000000-0000-4000-8000-000000002009',
+  manage_duty_roster: '00000000-0000-4000-8000-000000002010',
+  manage_training: '00000000-0000-4000-8000-000000002011',
+  manage_bookings: '00000000-0000-4000-8000-000000002012',
+  manage_guest_occasions: '00000000-0000-4000-8000-000000002013',
+  manage_chargeables: '00000000-0000-4000-8000-000000002014',
+  manage_maintenance: '00000000-0000-4000-8000-000000002015',
+  manage_bill_tips: '00000000-0000-4000-8000-000000002016',
+  manage_incentives: '00000000-0000-4000-8000-000000002017',
+  manage_financial_rules: '00000000-0000-4000-8000-000000002018',
+  view_reports: '00000000-0000-4000-8000-000000002019',
+  manage_reports: '00000000-0000-4000-8000-000000002020',
+  view_audit_history: '00000000-0000-4000-8000-000000002021',
+  perform_financial_corrections: '00000000-0000-4000-8000-000000002022',
+  view_own_roster: '00000000-0000-4000-8000-000000002023',
+  view_own_timesheet: '00000000-0000-4000-8000-000000002024',
+  edit_own_timesheet: '00000000-0000-4000-8000-000000002025',
+  confirm_own_timesheet_days: '00000000-0000-4000-8000-000000002026',
+  submit_own_timesheet_month: '00000000-0000-4000-8000-000000002027',
+  manage_timesheets: '00000000-0000-4000-8000-000000002028',
+  view_staff_dashboard: '00000000-0000-4000-8000-000000002029',
+  view_staff_directory: '00000000-0000-4000-8000-000000002030',
+  view_own_leave: '00000000-0000-4000-8000-000000002031',
+  view_staff_training: '00000000-0000-4000-8000-000000002032',
+  view_service_bookings: '00000000-0000-4000-8000-000000002033',
+  view_guest_occasions: '00000000-0000-4000-8000-000000002034',
+  view_own_earnings: '00000000-0000-4000-8000-000000002035',
+  view_maintenance: '00000000-0000-4000-8000-000000002036',
+  view_staff_reports: '00000000-0000-4000-8000-000000002037',
+  book_own_future_leave: '00000000-0000-4000-8000-000000002038'
+}
+const permissionDefinitions: AuthorizationPermission[] = permissionNames.map(([key, displayName, description]) => ({ id: permissionIds[key], key, displayName, description, active: true }))
 const initialRolePermissions: Record<Exclude<AuthorizationRoleKey, 'owner'>, AuthorizationPermissionKey[]> = {
   outlet_manager: ['manage_staff', 'manage_staff_membership', 'manage_staff_membership_baseline', 'approve_staff_membership_baseline', 'manage_duty_roster', 'manage_timesheets', 'manage_training', 'manage_bookings', 'manage_guest_occasions', 'manage_chargeables', 'manage_maintenance', 'view_reports', 'manage_reports'],
   operational_user: ['manage_training', 'manage_bookings', 'manage_guest_occasions', 'manage_chargeables', 'manage_maintenance'],
@@ -80,14 +120,12 @@ export class AuthorizationService {
         if (!newlyCreatedRoles.has(roleKey)) continue
         const role = roleDefinitions.find(item => item.key === roleKey)!
         for (const permissionKey of permissions) {
-          const permission = permissionDefinitions.find(item => item.key === permissionKey)!
-          await transaction.query('insert into authorization_role_permissions(role_id,permission_id,created_by) values($1,$2,$3) on conflict(role_id,permission_id) do nothing', [role.id, permission.id, systemActor])
+          await transaction.query('insert into authorization_role_permissions(role_id,permission_id,created_by) select $1,p.id,$3 from authorization_permissions p where p.permission_key=$2 on conflict(role_id,permission_id) do nothing', [role.id, permissionKey, systemActor])
         }
       }
       const employeeRole = roleDefinitions.find(role => role.key === 'employee_self_service')!
       for (const permissionKey of initialRolePermissions.employee_self_service) {
-        const permission = permissionDefinitions.find(item => item.key === permissionKey)!
-        await transaction.query('insert into authorization_role_permissions(role_id,permission_id,created_by) values($1,$2,$3) on conflict(role_id,permission_id) do nothing', [employeeRole.id, permission.id, systemActor])
+        await transaction.query('insert into authorization_role_permissions(role_id,permission_id,created_by) select $1,p.id,$3 from authorization_permissions p where p.permission_key=$2 on conflict(role_id,permission_id) do nothing', [employeeRole.id, permissionKey, systemActor])
       }
     })
   }
