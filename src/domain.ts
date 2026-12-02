@@ -40,7 +40,7 @@ export type AuthorizationPermissionKey =
   | 'manage_timesheets'
   | 'view_own_roster' | 'view_own_timesheet' | 'edit_own_timesheet'
   | 'confirm_own_timesheet_days' | 'submit_own_timesheet_month'
-  | 'view_staff_dashboard' | 'view_staff_directory' | 'view_own_leave'
+  | 'view_staff_dashboard' | 'view_staff_directory' | 'view_own_leave' | 'book_own_future_leave'
   | 'view_staff_training' | 'view_service_bookings' | 'view_guest_occasions'
   | 'view_own_earnings' | 'view_maintenance' | 'view_staff_reports'
 export interface AuthorizationSummary { roleKeys: AuthorizationRoleKey[]; permissionKeys: AuthorizationPermissionKey[]; globalScope: boolean; allowedOutletScopeIds: string[]; isOwner: boolean }
