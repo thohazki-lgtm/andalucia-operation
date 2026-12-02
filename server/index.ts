@@ -426,8 +426,8 @@ const server = createServer(async (request, response) => {
     const publicHolidayMatch = url.pathname.match(/^\/api\/workforce\/public-holidays\/([^/]+)$/)
     if (request.method === 'PUT' && publicHolidayMatch) { assertTrustedOrigin(request); const context = await authorizedWorkforceContext(request); const input = await body(request) as PublicHoliday; return send(response, 200, await repository.savePublicHoliday({ ...input, id: publicHolidayMatch[1] }, auditActorLabel(context.principal))) }
     if (request.method === 'DELETE' && publicHolidayMatch) { assertTrustedOrigin(request); const context = await authorizedWorkforceContext(request); await repository.removePublicHoliday(publicHolidayMatch[1], auditActorLabel(context.principal)); return send(response, 204, {}) }
-    if (request.method === 'GET' && url.pathname === '/api/roster') { await authorizedWorkforceContext(request); return send(response, 200, await operations.roster(url.searchParams.get('start') || serviceDate(), url.searchParams.get('end') || serviceDate()), { 'Cache-Control': 'no-store' }) }
-    if (request.method === 'GET' && url.pathname === '/api/roster/month-states') { await authorizedWorkforceContext(request); return send(response, 200, await operations.rosterMonthStates(url.searchParams.get('start') || serviceDate(), url.searchParams.get('end') || serviceDate()), { 'Cache-Control': 'no-store' }) }
+    if (request.method === 'GET' && url.pathname === '/api/roster') { await authorizedRosterReadContext(request); return send(response, 200, await operations.roster(url.searchParams.get('start') || serviceDate(), url.searchParams.get('end') || serviceDate()), { 'Cache-Control': 'no-store' }) }
+    if (request.method === 'GET' && url.pathname === '/api/roster/month-states') { await authorizedRosterReadContext(request); return send(response, 200, await operations.rosterMonthStates(url.searchParams.get('start') || serviceDate(), url.searchParams.get('end') || serviceDate()), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'GET' && url.pathname === '/api/attendance') { await authorizedWorkforceContext(request); return send(response, 200, await operations.attendance(url.searchParams.get('start') || serviceDate(), url.searchParams.get('end') || serviceDate()), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'GET' && url.pathname === '/api/config/attendance-statuses') { await authorizedWorkforceContext(request); return send(response, 200, await operations.statuses(), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'POST' && url.pathname === '/api/config/attendance-statuses') { assertTrustedOrigin(request); await authorizedWorkforceContext(request); const input = await body(request) as ConfigOption; if (!input.value?.trim() || !input.label?.trim()) return send(response, 400, { message: 'Status code and name are required.' }); return send(response, 201, await operations.saveStatus({ ...input, id: input.id || randomUUID() })) }
@@ -580,8 +580,22 @@ async function authorizedEmployeeAccessContext(request: import('node:http').Inco
   if (!principal.staffId) throw new AuthorizationError('FORBIDDEN', 'This account is not linked to a Staff profile.')
   const outlet = await outletMembership.findOutletByKey('andalucia')
   if (!outlet?.active) throw new Error('The Andalucía Staff outlet is unavailable.')
-  const permissions: AuthorizationPermissionKey[] = ['view_staff_dashboard', 'view_staff_directory', 'view_own_leave', 'view_staff_training', 'view_service_bookings', 'view_guest_occasions', 'view_own_earnings', 'view_maintenance', 'view_staff_reports']
+  const permissions: AuthorizationPermissionKey[] = ['view_staff_dashboard', 'view_staff_directory', 'view_own_roster', 'view_own_leave', 'view_staff_training', 'view_service_bookings', 'view_guest_occasions', 'view_own_earnings', 'view_maintenance', 'view_staff_reports']
   for (const permission of permissions) await authorization.requireOutletPermission(principal, permission, outlet.id)
+  return { principal, outlet }
+}
+
+async function authorizedRosterReadContext(request: import('node:http').IncomingMessage) {
+  const principal = await requireAuthenticatedUser(request, auth)
+  const outlet = await outletMembership.findOutletByKey('andalucia')
+  if (!outlet?.active) throw new Error('The Andalucía Workforce outlet is unavailable.')
+  if (principal.permissionKeys.includes('manage_duty_roster')) {
+    await authorization.requireOutletPermission(principal, 'manage_duty_roster', outlet.id)
+    return { principal, outlet }
+  }
+  if (!principal.staffId) throw new AuthorizationError('FORBIDDEN', 'This account is not linked to a Staff profile.')
+  await authorization.requireOutletPermission(principal, 'view_own_roster', outlet.id)
+  await authorization.requireOutletPermission(principal, 'view_staff_directory', outlet.id)
   return { principal, outlet }
 }
 

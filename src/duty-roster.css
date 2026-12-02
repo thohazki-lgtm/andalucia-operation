@@ -795,6 +795,13 @@ main.module-duty-roster .duty-roster-page .roster .duty-code-trigger.ao-action:n
 .duty-code-trigger:disabled { cursor: not-allowed; opacity: .62; }
 .duty-code-trigger:focus-visible { outline: 3px solid rgb(108 208 255 / 54%); outline-offset: 2px; }
 
+.duty-code-readonly .duty-code-trigger {
+  cursor: default;
+  justify-content: center;
+}
+
+.duty-code-readonly .duty-code-trigger-copy { text-align: center; }
+
 .duty-code-menu {
   position: fixed;
   z-index: 10000;
