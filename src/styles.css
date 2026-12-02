@@ -742,7 +742,7 @@ main{min-width:0}
 .employee-staff-timesheet .timesheet-summary span{border:1px solid var(--ao-staff-gold);border-top-width:4px;background:#e7f5ec;box-shadow:0 5px 14px #082f3412}
 .employee-staff-timesheet .timesheet-summary b{font-family:'AO Good Sans','Good Sans',Arial,sans-serif;font-variant-numeric:lining-nums proportional-nums}
 .employee-staff-timesheet :is(.timesheet-day,.timesheet-shifts fieldset,.timesheet-overtime-entry,.timesheet-lock-note){border-color:#acd6c0}
-.employee-staff-timesheet .timesheet-day{border:1px solid var(--ao-staff-gold);border-top-width:4px}
+.employee-staff-timesheet .timesheet-day{border-color:var(--ao-staff-gold)!important;border-top-width:4px!important}
 .employee-staff-timesheet :is(.timesheet-day-toggle:hover,.timesheet-day-toggle[aria-expanded=true],.timesheet-overtime-entry,.timesheet-lock-note,.timesheet-correction-note){background:#edf8f1}
 .employee-staff-timesheet .timesheet-day.confirmed{border-left-color:var(--ao-staff-gold)}
 .employee-staff-timesheet .timesheet-day-toggle[aria-expanded=true]{border-bottom-color:#c5e1d1}
