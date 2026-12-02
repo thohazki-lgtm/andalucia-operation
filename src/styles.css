@@ -735,14 +735,16 @@ main{min-width:0}
 .employee-staff-section-title .eyebrow{margin:0 0 5px;color:#cce9d8}
 .employee-staff-section-title h2{margin:0;color:#fff;font:600 28px/1.1 var(--ao-font-ui)}
 .employee-staff-timesheet>.my-timesheet{width:100%;max-width:none;margin:0}
-.employee-staff-timesheet .timesheet-hero{border-color:#9bcbb4;border-top-color:#4d9b78;background:linear-gradient(110deg,#d7eddf 0%,#edf8f1 100%)}
-.employee-staff-timesheet .timesheet-hero .eyebrow{color:#17634f}
+.employee-staff-timesheet .timesheet-hero{border-color:var(--ao-staff-gold);border-top-width:4px;background:linear-gradient(90deg,#062f2b 0%,#0a493e 52%,#126752 100%);box-shadow:0 8px 20px #062f2b24}
+.employee-staff-timesheet .timesheet-hero :is(.eyebrow,h2,p,label){color:#fff}
+.employee-staff-timesheet .timesheet-hero .eyebrow{color:#f2ddb0}
 .employee-staff-timesheet .timesheet-hero h2{font-family:var(--ao-font-ui)}
-.employee-staff-timesheet .timesheet-summary span{border-color:#acd6c0;background:#e7f5ec;box-shadow:inset 0 2px #cae7d6}
+.employee-staff-timesheet .timesheet-summary span{border:1px solid var(--ao-staff-gold);border-top-width:4px;background:#e7f5ec;box-shadow:0 5px 14px #082f3412}
 .employee-staff-timesheet .timesheet-summary b{font-family:'AO Good Sans','Good Sans',Arial,sans-serif;font-variant-numeric:lining-nums proportional-nums}
 .employee-staff-timesheet :is(.timesheet-day,.timesheet-shifts fieldset,.timesheet-overtime-entry,.timesheet-lock-note){border-color:#acd6c0}
+.employee-staff-timesheet .timesheet-day{border:1px solid var(--ao-staff-gold);border-top-width:4px}
 .employee-staff-timesheet :is(.timesheet-day-toggle:hover,.timesheet-day-toggle[aria-expanded=true],.timesheet-overtime-entry,.timesheet-lock-note,.timesheet-correction-note){background:#edf8f1}
-.employee-staff-timesheet .timesheet-day.confirmed{border-left-color:#4d9b78}
+.employee-staff-timesheet .timesheet-day.confirmed{border-left-color:var(--ao-staff-gold)}
 .employee-staff-timesheet .timesheet-day-toggle[aria-expanded=true]{border-bottom-color:#c5e1d1}
 .employee-staff-timesheet .timesheet-day-toggle:focus-visible{outline-color:#63a987}
 .employee-staff-timesheet .timesheet-duty{border-left-color:currentColor;background:#eef2f4}
@@ -752,6 +754,7 @@ main{min-width:0}
 .employee-staff-timesheet .timesheet-correction-note{border-left-color:#4d9b78;color:#315f50}
 .employee-staff-timesheet :is(.timesheet-hero>div>p:not(.eyebrow),.timesheet-summary b,.timesheet-day-date b,.timesheet-day-date span,.timesheet-day-shifts b,.timesheet-day-total b,.timesheet-day-ot>b,.timesheet-day-details>footer strong,input[type='month'],input[type='time'],.timesheet-time-input){font-family:'AO Good Sans','Good Sans',Arial,sans-serif!important;font-feature-settings:'zero' 0,'lnum' 1,'tnum' 0,'pnum' 1;font-synthesis:none;font-variant-numeric:lining-nums proportional-nums}
 .employee-staff-timesheet .timesheet-state.confirmed{border-color:#d6b66d;background:#f8f0d9;color:#74571d}
+.employee-staff-timesheet .timesheet-overtime-status.approved{border-color:#16523f;background:#276b50;color:#fff}
 @media(max-width:700px){
  .employee-staff-section-bar .staff-section-tabs{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
  .employee-profile-submodule .employee-inline-profile-card.staff-profile-drawer{max-height:78dvh;border-radius:12px}
