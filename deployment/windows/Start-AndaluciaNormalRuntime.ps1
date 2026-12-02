@@ -84,6 +84,7 @@ function Start-AndaluciaApprovedComponent {
   try { $schemaResolution = ($schemaOutput -join [Environment]::NewLine) | ConvertFrom-Json } catch { throw 'NORMAL_START_SCHEMA_ACTIVATION_CONTROL_INVALID' }
   if ([string]$schemaResolution.requiredSchemaVersion -ne '028') { throw "NORMAL_START_SCHEMA_028_NOT_READY:$($schemaResolution.requiredSchemaVersion)" }
   $env:ANDALUCIA_DATA_DIR = $canonicalData
+  $env:ANDALUCIA_EXPECTED_CANONICAL_DATA_DIR = $canonicalData
   $env:ANDALUCIA_STORE_ROLE = 'canonical'
   $env:ANDALUCIA_CANONICAL_PROJECT_ROOT = $projectRoot
   $env:ANDALUCIA_CANONICAL_STARTUP_AUTHORIZATION = 'YES_I_APPROVE_GUARDED_CANONICAL_STARTUP'
