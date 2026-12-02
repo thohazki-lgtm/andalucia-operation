@@ -16,6 +16,9 @@ $markerPath = Join-Path $canonicalData 'postmaster.pid'
 $identityPath = Join-Path $projectRoot '.data\andalucia-store-identity.json'
 $taskName = 'ANDALUCIA OPERATION - Guarded Application'
 $serviceName = 'AndaluciaShutdownGuard'
+$reliabilityModule = Join-Path $PSScriptRoot 'AndaluciaRuntimeReliability.psm1'
+if (-not (Test-Path -LiteralPath $reliabilityModule -PathType Leaf)) { throw 'ANDALUCIA_RUNTIME_RELIABILITY_MODULE_MISSING' }
+Import-Module $reliabilityModule -Force
 
 function Get-Endpoint([string]$Uri, [switch]$Json) {
   try {
@@ -93,7 +96,12 @@ $dbOwnership = if (-not (Test-Path -LiteralPath $markerPath)) { 'RELEASED' } els
 }
 $health = if ($backend.status -eq 'HEALTHY') { $backend.response } else { $null }
 $firstFatal = Get-StartupFailure $startupLog
-if (-not $firstFatal -and $scheduler.Contains('lastTaskResult') -and [long]$scheduler.lastTaskResult -ne 0) { $firstFatal = [ordered]@{ recordedAt=[string]$scheduler.lastRunTime; cause="RUNTIME_TERMINATED_WITHOUT_FINAL_RECORD:lastTaskResult=$($scheduler.lastTaskResult)" } }
+$taskRunning = $false
+if ($scheduler.Contains('lastTaskResult') -and $scheduler.Contains('status')) {
+  $taskRunning = Test-AndaluciaScheduledTaskRunning -State ([string]$scheduler.status) -LastTaskResult ([long]$scheduler.lastTaskResult)
+}
+if ($frontend.status -eq 'HEALTHY' -and $backend.status -eq 'HEALTHY') { $firstFatal = $null }
+if (-not $firstFatal -and -not $taskRunning -and $scheduler.Contains('lastTaskResult') -and [long]$scheduler.lastTaskResult -ne 0) { $firstFatal = [ordered]@{ recordedAt=[string]$scheduler.lastRunTime; cause="RUNTIME_TERMINATED_WITHOUT_FINAL_RECORD:lastTaskResult=$($scheduler.lastTaskResult)" } }
 
 [ordered]@{
   version='andalucia-startup-diagnostic-v2'

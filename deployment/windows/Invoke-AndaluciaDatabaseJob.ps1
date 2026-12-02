@@ -18,6 +18,7 @@ $runtimeTask = 'ANDALUCIA OPERATION - Guarded Application'
 $stopScript = Join-Path $sourceRoot 'deployment\windows\Stop-AndaluciaGuardedApplication.ps1'
 $identityPath = Join-Path (Split-Path $canonicalData -Parent) 'andalucia-store-identity.json'
 $runtimeApprovalPath = Join-Path $projectRoot '.runtime\approved-runtime-source.json'
+$reliabilityModule = Join-Path $sourceRoot 'deployment\windows\AndaluciaRuntimeReliability.psm1'
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
 $logPath = Join-Path $logRoot ("windows-{0}-{1}.log" -f $Job.ToLowerInvariant(), $stamp)
 $runningBefore = $false
@@ -80,6 +81,15 @@ function Wait-ApplicationReady([int]$TimeoutSeconds) {
 function Start-GuardedApplicationIfRequired {
   if (-not $runningBefore) { return }
   try {
+    $script:restartResult = 'WAITING_FOR_TASK'
+    $taskDeadline = [DateTime]::UtcNow.AddSeconds(45)
+    do {
+      $runtimeTaskState = [string](Get-ScheduledTask -TaskName $runtimeTask -ErrorAction Stop).State
+      if ($runtimeTaskState -eq 'Ready') { break }
+      if ($runtimeTaskState -ne 'Running') { throw "ANDALUCIA_GUARDED_RUNTIME_TASK_NOT_READY:$runtimeTaskState" }
+      Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $taskDeadline)
+    if ($runtimeTaskState -ne 'Ready') { throw 'ANDALUCIA_GUARDED_RUNTIME_TASK_STOP_TIMEOUT' }
     $script:restartResult = 'STARTING'
     Start-ScheduledTask -TaskName $runtimeTask
     if (-not (Wait-ApplicationReady 120)) { throw 'ANDALUCIA_GUARDED_RESTART_FAILED' }
@@ -93,6 +103,8 @@ function Start-GuardedApplicationIfRequired {
 
 try {
   New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
+  if (-not (Test-Path -LiteralPath $reliabilityModule -PathType Leaf)) { throw 'ANDALUCIA_RUNTIME_RELIABILITY_MODULE_MISSING' }
+  Import-Module $reliabilityModule -Force
   Write-JobLog "task=$Job state=STARTED"
   if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot 'package.json') -PathType Leaf)) { throw 'ANDALUCIA_PROJECT_DIRECTORY_INVALID' }
   $gitRoot = ((@(& git -C $sourceRoot rev-parse --show-toplevel 2>$null)) -join '').Trim()
@@ -135,7 +147,7 @@ try {
     $jobExit = $LASTEXITCODE
     $ErrorActionPreference = $previousErrorPreference
     $jobOutput | ForEach-Object { Add-Content -LiteralPath $logPath -Value ([string]$_) -Encoding UTF8 }
-    if ($jobExit -ne 0) { $detail = [string]($jobOutput | Select-Object -Last 1); throw "ANDALUCIA_DAILY_BACKUP_FAILED:${jobExit}:$detail" }
+    if ($jobExit -ne 0) { $detail = Get-AndaluciaJobFailureDetail -Output $jobOutput; throw "ANDALUCIA_DAILY_BACKUP_FAILED:${jobExit}:$detail" }
     Write-JobLog 'verificationResult=VERIFIED restoreRehearsal=RESTORE_TEST_PASSED exitCode=0'
     Start-GuardedApplicationIfRequired
   } else {
@@ -145,7 +157,7 @@ try {
     $jobExit = $LASTEXITCODE
     $ErrorActionPreference = $previousErrorPreference
     $jobOutput | ForEach-Object { Add-Content -LiteralPath $logPath -Value ([string]$_) -Encoding UTF8 }
-    if ($jobExit -ne 0) { $detail = [string]($jobOutput | Select-Object -Last 1); throw "ANDALUCIA_RESTORE_REHEARSAL_FAILED:${jobExit}:$detail" }
+    if ($jobExit -ne 0) { $detail = Get-AndaluciaJobFailureDetail -Output $jobOutput; throw "ANDALUCIA_RESTORE_REHEARSAL_FAILED:${jobExit}:$detail" }
     Write-JobLog 'restoreRehearsalResult=RESTORE_TEST_PASSED exitCode=0'
   }
   Write-JobLog "task=$Job state=SUCCEEDED restartResult=$restartResult exitCode=0"
