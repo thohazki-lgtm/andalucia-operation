@@ -51,15 +51,29 @@ if (-not $ManagerAuthorizedRestart) {
     exit 0
 }
 
-if ($preflight.status -ne 'READY_STOPPED_RUNTIME') {
-    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $stopScript -CanonicalProjectRoot $projectRoot
-    if ($LASTEXITCODE -ne 0) { throw "GUARDED_STOP_FAILED:$LASTEXITCODE" }
-}
-
 $currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $currentPrincipal = [Security.Principal.WindowsPrincipal]::new($currentIdentity)
 if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'GUARDED_ACTIVATION_ADMINISTRATOR_REQUIRED_BEFORE_AUTHORIZATION_CLAIM'
+    throw 'GUARDED_ACTIVATION_ADMINISTRATOR_REQUIRED_BEFORE_SHUTDOWN'
+}
+
+$requiredActivationPaths = @($preflightScript,$stopScript,$schedulerInstaller)
+if ($preflight.status -eq 'READY_STOPPED_RUNTIME') {
+    if (-not $MaintenanceAuthorizationId) { throw 'STOPPED_RUNTIME_MAINTENANCE_AUTHORIZATION_REQUIRED_BEFORE_SHUTDOWN' }
+    $requiredActivationPaths += @($controlScript,$tsxCommand)
+}
+foreach ($requiredActivationPath in $requiredActivationPaths) {
+    if (-not (Test-Path -LiteralPath $requiredActivationPath -PathType Leaf)) { throw "GUARDED_ACTIVATION_REQUIRED_PATH_MISSING_BEFORE_SHUTDOWN:$requiredActivationPath" }
+}
+
+$runtimeTaskBeforeShutdown = Get-ScheduledTask -TaskName $runtimeTaskName -ErrorAction Stop
+if ([string]$runtimeTaskBeforeShutdown.State -notin @('Ready','Running')) {
+    throw "GUARDED_RUNTIME_TASK_NOT_READY_BEFORE_SHUTDOWN:$($runtimeTaskBeforeShutdown.State)"
+}
+
+if ($preflight.status -ne 'READY_STOPPED_RUNTIME') {
+    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $stopScript -CanonicalProjectRoot $projectRoot
+    if ($LASTEXITCODE -ne 0) { throw "GUARDED_STOP_FAILED:$LASTEXITCODE" }
 }
 
 $released = $false
@@ -79,12 +93,10 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
 if (-not $runtimeTaskReady) { throw 'GUARDED_RUNTIME_TASK_NOT_READY_AFTER_SHUTDOWN' }
 
 if ($preflight.status -eq 'READY_STOPPED_RUNTIME') {
-    if (-not $MaintenanceAuthorizationId -or -not (Test-Path -LiteralPath $controlScript -PathType Leaf) -or -not (Test-Path -LiteralPath $tsxCommand -PathType Leaf)) { throw 'STOPPED_RUNTIME_MAINTENANCE_AUTHORIZATION_REQUIRED' }
     $claimOutput = & $tsxCommand $controlScript claim-target --project-root $projectRoot --source-root $sourceRoot --authorization-id $MaintenanceAuthorizationId
     if ($LASTEXITCODE -ne 0) { throw "STOPPED_RUNTIME_AUTHORIZATION_CLAIM_FAILED:$($claimOutput -join [Environment]::NewLine)" }
 }
 
-if (-not (Test-Path -LiteralPath $schedulerInstaller -PathType Leaf)) { throw 'GUARDED_RUNTIME_SOURCE_INSTALLER_MISSING' }
 $previousErrorActionPreference = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 $schedulerInstallerOutput = @(& powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $schedulerInstaller -SourceRoot $sourceRoot -CanonicalProjectRoot $projectRoot -ApprovedSha $ExpectedSha 2>&1)
