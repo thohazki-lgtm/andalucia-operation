@@ -12,6 +12,10 @@ $schedulerRoot = Join-Path $projectRoot '.backups\.db2\scheduler'
 $runtimeApprovalPath = Join-Path $projectRoot '.runtime\approved-runtime-source.json'
 $expectedIsolatedRuntimeRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot '.runtime\live-main-source'))
 $frontendShutdownRequest = Join-Path $projectRoot '.runtime\frontend-shutdown.request'
+$frontendShutdownRequests = @($frontendShutdownRequest)
+$frontendRuntimeIdentityPath = Join-Path $projectRoot '.runtime\frontend-runtime-identity.json'
+$approvedRuntimeRoot = $null
+$approvedRuntimeSha = $null
 
 function Test-LoopbackEndpoint([string]$LoopbackHost, [int]$Port) {
   try { $addresses = @([Net.IPAddress]::Parse($LoopbackHost)) }
@@ -62,8 +66,31 @@ if (Test-Path -LiteralPath $runtimeApprovalPath -PathType Leaf) {
   $approvedRuntimeHead = ((@(& git -C $approvedRuntimeRoot rev-parse HEAD 2>$null)) -join '').Trim()
   if ($runtimeApproval.version -ne 'andalucia-approved-runtime-source-v1' -or $approvedRuntimeRoot -ne $expectedIsolatedRuntimeRoot -or $approvedRuntimeSha -notmatch '^[0-9a-f]{40}$' -or $approvedRuntimeHead -ne $approvedRuntimeSha) { throw 'ANDALUCIA_RUNTIME_APPROVAL_INVALID' }
   $controlRoots += Join-Path $approvedRuntimeRoot '.backups\.db2\scheduler\control'
+  # Compatibility for the already-approved launcher that started Vite with
+  # its source root as the working directory. The corrected Vite hook listens
+  # at the canonical request path; the legacy path is retained only after the
+  # isolated source root and exact Git SHA have passed the approval checks.
+  $frontendShutdownRequests += Join-Path $approvedRuntimeRoot '.runtime\frontend-shutdown.request'
 }
 $controlRoots = @($controlRoots | Select-Object -Unique)
+$frontendShutdownRequests = @($frontendShutdownRequests | Select-Object -Unique)
+
+# New isolated runtimes publish PID-bound ownership evidence. Validate it before
+# sending the graceful request. Older approved runtimes have no identity record;
+# their compatibility path remains constrained by the exact tracked-clean SHA
+# validation above and never terminates a port owner directly.
+if ($frontOpen -and (Test-Path -LiteralPath $frontendRuntimeIdentityPath -PathType Leaf)) {
+  if (-not $approvedRuntimeRoot -or -not $approvedRuntimeSha) { throw 'ANDALUCIA_FRONTEND_RUNTIME_APPROVAL_MISSING' }
+  try { $frontendRuntimeIdentity = Get-Content -LiteralPath $frontendRuntimeIdentityPath -Raw | ConvertFrom-Json } catch { throw 'ANDALUCIA_FRONTEND_RUNTIME_IDENTITY_INVALID' }
+  $frontendPid = [int]$frontendRuntimeIdentity.pid
+  $frontendSourceRoot = [IO.Path]::GetFullPath([string]$frontendRuntimeIdentity.sourceRoot)
+  $frontendCanonicalRoot = [IO.Path]::GetFullPath([string]$frontendRuntimeIdentity.canonicalProjectRoot)
+  if ($frontendRuntimeIdentity.version -ne 'andalucia-frontend-runtime-v1' -or $frontendPid -le 0 -or $frontendSourceRoot -ne $approvedRuntimeRoot -or [string]$frontendRuntimeIdentity.sourceSha -ne $approvedRuntimeSha -or $frontendCanonicalRoot -ne $projectRoot -or [int]$frontendRuntimeIdentity.port -notin @(5173,5174)) { throw 'ANDALUCIA_FRONTEND_RUNTIME_IDENTITY_INVALID' }
+  $frontendProcess = Get-Process -Id $frontendPid -ErrorAction SilentlyContinue
+  if (-not $frontendProcess -or $frontendProcess.HasExited -or [IO.Path]::GetFileName([string]$frontendProcess.Path) -ne 'node.exe') { throw 'ANDALUCIA_FRONTEND_RUNTIME_PROCESS_MISMATCH' }
+  try { $identityStartedAt = [DateTimeOffset]::Parse([string]$frontendRuntimeIdentity.startedAt).UtcDateTime } catch { throw 'ANDALUCIA_FRONTEND_RUNTIME_IDENTITY_INVALID' }
+  if ([Math]::Abs(($frontendProcess.StartTime.ToUniversalTime() - $identityStartedAt).TotalSeconds) -gt 5) { throw 'ANDALUCIA_FRONTEND_RUNTIME_PROCESS_MISMATCH' }
+}
 $requestPaths = @()
 $responsePaths = @()
 $request = @{ version='andalucia-scheduler-shutdown-v1'; requestId=$requestId; requestedAt=[DateTime]::UtcNow.ToString('o'); action='graceful_shutdown'; source='guarded_operator' } | ConvertTo-Json -Compress
@@ -98,11 +125,13 @@ if ($response.state -ne 'completed') { throw 'ANDALUCIA_GUARDED_SHUTDOWN_NOT_CON
 foreach ($requestPath in $requestPaths) { Remove-Item -LiteralPath $requestPath -Force -ErrorAction SilentlyContinue }
 
 if ($frontOpen) {
-  $frontendRuntime = Split-Path $frontendShutdownRequest -Parent
-  New-Item -ItemType Directory -Path $frontendRuntime -Force | Out-Null
-  $temporaryFrontendRequest = "$frontendShutdownRequest.tmp"
-  [IO.File]::WriteAllText($temporaryFrontendRequest, $requestId, [Text.UTF8Encoding]::new($false))
-  Move-Item -LiteralPath $temporaryFrontendRequest -Destination $frontendShutdownRequest -Force
+  foreach ($approvedFrontendShutdownRequest in $frontendShutdownRequests) {
+    $frontendRuntime = Split-Path $approvedFrontendShutdownRequest -Parent
+    New-Item -ItemType Directory -Path $frontendRuntime -Force | Out-Null
+    $temporaryFrontendRequest = "$approvedFrontendShutdownRequest.tmp"
+    [IO.File]::WriteAllText($temporaryFrontendRequest, $requestId, [Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath $temporaryFrontendRequest -Destination $approvedFrontendShutdownRequest -Force
+  }
 }
 
 $releaseDeadline = [DateTime]::UtcNow.AddSeconds(30)
