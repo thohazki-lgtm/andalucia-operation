@@ -77,10 +77,20 @@ try {
   const stopController = await readFile(resolve('deployment/windows/Stop-AndaluciaGuardedApplication.ps1'), 'utf8')
   assert.match(viteConfig, /ANDALUCIA_CANONICAL_PROJECT_ROOT/)
   assert.match(stopController, /approvedRuntimeHead -ne \$approvedRuntimeSha/)
+  assert.match(stopController, /Import-Module \$runtimeReliabilityModule -Force/)
+  assert.match(stopController, /Get-AndaluciaRuntimeState/)
+  assert.match(stopController, /FRONTEND_ONLY_RUNTIME/)
+  assert.match(stopController, /FULLY_STOPPED_RUNTIME/)
+  assert.match(stopController, /UNKNOWN_OR_AMBIGUOUS_OWNERSHIP/)
   assert.match(stopController, /\$frontendShutdownRequests \+= Join-Path \$approvedRuntimeRoot/)
   assert.match(stopController, /Get-Process -Id \$frontendPid/)
   assert.match(stopController, /ANDALUCIA_FRONTEND_RUNTIME_PROCESS_MISMATCH/)
-  assert.doesNotMatch(stopController, /Stop-Process/)
+  assert.match(stopController, /ANDALUCIA_FRONTEND_RUNTIME_PORT_OWNER_MISMATCH/)
+  assert.match(stopController, /Get-NetTCPConnection -State Listen/)
+  assert.match(stopController, /netstat\.exe/)
+  assert.match(stopController, /Stop-Process -Id \$frontendPid/)
+  assert.doesNotMatch(stopController, /Stop-Process[^\n]+-Force/)
+  assert.doesNotMatch(stopController, /Remove-Item[^\n]+postmaster\.pid/i)
 
   console.log(JSON.stringify({
     canonicalRequestObserved: true,
@@ -90,7 +100,8 @@ try {
     staleIdentityRemoved: true,
     unrelatedListenerPreserved: true,
     backendIsolationPreserved: true,
-    forceTerminationAbsent: true,
+    verifiedPidTerminationOnly: true,
+    databaseMarkerRemovalAbsent: true,
     canonicalDatabaseTouched: false,
   }, null, 2))
 } finally {
