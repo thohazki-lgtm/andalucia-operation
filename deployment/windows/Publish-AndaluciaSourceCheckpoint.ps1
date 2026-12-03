@@ -41,11 +41,15 @@ if (-not $origin) {
     throw 'The origin remote is not configured.'
 }
 
-$allowedPaths = @(
-    '.github', 'database', 'deployment', 'docs', 'public', 'server', 'src',
-    '.gitattributes', '.gitignore', 'AGENTS.md', 'ANDALUCIA', 'index.html', 'package-lock.json',
-    'package.json', 'README.md', 'tsconfig.json', 'tsconfig.node.json', 'vite.config.ts'
+$allowedDirectories = @(
+    '.github', 'database', 'deployment', 'docs', 'public', 'server', 'src'
 )
+$allowedRootFiles = @(
+    '.gitattributes', '.gitignore', 'AGENTS.md', 'ANDALUCIA', 'index.html', 'package-lock.json',
+    'package.json', 'README.md', 'tsconfig.json', 'tsconfig.node.json', 'vite.config.ts',
+    'vite.fast-ui.config.ts'
+)
+$allowedPaths = @($allowedDirectories) + @($allowedRootFiles)
 $existingAllowedPaths = @($allowedPaths | Where-Object { Test-Path -LiteralPath (Join-Path $repositoryRoot $_) })
 if ($existingAllowedPaths.Count -eq 0) {
     throw 'No approved source paths exist in this checkout.'
@@ -59,6 +63,23 @@ $stagedFiles = @(& git diff --cached --name-only --diff-filter=ACMR)
 if ($stagedFiles.Count -eq 0) {
     Write-Host 'No source changes require a checkpoint.'
     exit 0
+}
+
+$unexpectedFiles = @($stagedFiles | Where-Object {
+    $candidate = ($_ -replace '\\', '/')
+    $isAllowed = $allowedRootFiles -contains $candidate
+    if (-not $isAllowed) {
+        foreach ($directory in $allowedDirectories) {
+            if ($candidate.StartsWith("$directory/", [StringComparison]::Ordinal)) {
+                $isAllowed = $true
+                break
+            }
+        }
+    }
+    -not $isAllowed
+})
+if ($unexpectedFiles.Count -gt 0) {
+    throw "Checkpoint blocked because files fall outside the approved source allowlist: $($unexpectedFiles -join ', ')"
 }
 
 $forbiddenPathPattern = '(^|/)(\.data($|-|/)|\.backups?/|\.recovery/|\.runtime/|\.tmp($|-|/)|\.test-data/|node_modules/|dist/|output/|artifacts/|sources/)|(^|/)(\.env($|\.)|postmaster\.pid$)|\.(db|sqlite|sqlite3|dump|backup|bak|pem|key|pfx|p12)$'
