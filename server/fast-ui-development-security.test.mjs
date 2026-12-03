@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { loadConfigFromFile } from 'vite'
 
 const fixtureRoot = resolve('.tmp-tests')
 await mkdir(fixtureRoot, { recursive: true })
@@ -95,8 +96,67 @@ try {
   assert.match(configSource, /ANDALUCIA_FAST_UI_CONFIG_NOT_APPROVED/)
   assert.match(configSource, /FAST_UI_MUTATION_BLOCKED/)
   assert.match(configSource, /Content-Security-Policy/)
+  assert.match(configSource, /randomBytes\(18\)/)
+  assert.match(configSource, /script-src 'self' 'nonce-\$\{fastUiScriptNonce\}'/)
+  assert.doesNotMatch(configSource, /script-src[^;]*(?:'unsafe-inline'|'unsafe-eval')/)
+  assert.match(configSource, /transformIndexHtml:[\s\S]*order: 'post'/)
   assert.match(configSource, /fast_ui_development/)
   assert.match(configSource, /await context\.server\.close\(\)/)
+
+  const previousFastUiEnvironment = Object.fromEntries([
+    'ANDALUCIA_FAST_UI_MODE',
+    'ANDALUCIA_FAST_UI_EDITABLE_ROOT',
+    'ANDALUCIA_FAST_UI_APPROVED_ROOT',
+    'ANDALUCIA_CANONICAL_PROJECT_ROOT',
+    'ANDALUCIA_ACTIVE_SOURCE_SHA',
+    'ANDALUCIA_FAST_UI_BASELINE_TREE',
+    'ANDALUCIA_FAST_UI_BACKEND_PID',
+  ].map(name => [name, process.env[name]]))
+  Object.assign(process.env, {
+    ANDALUCIA_FAST_UI_MODE: '1',
+    ANDALUCIA_FAST_UI_EDITABLE_ROOT: editable,
+    ANDALUCIA_FAST_UI_APPROVED_ROOT: approved,
+    ANDALUCIA_CANONICAL_PROJECT_ROOT: canonical,
+    ANDALUCIA_ACTIVE_SOURCE_SHA: 'a'.repeat(40),
+    ANDALUCIA_FAST_UI_BASELINE_TREE: 'b'.repeat(40),
+    ANDALUCIA_FAST_UI_BACKEND_PID: '333',
+  })
+  try {
+    const loadedFastUiConfig = await loadConfigFromFile(
+      { command: 'serve', mode: 'development' },
+      resolve('vite.fast-ui.config.ts'),
+    )
+    assert.ok(loadedFastUiConfig)
+    const securityPlugin = loadedFastUiConfig.config.plugins.find(plugin => plugin?.name === 'andalucia-fast-ui-security-policy')
+    assert.ok(securityPlugin)
+
+    let fastUiMiddleware
+    securityPlugin.configureServer({ middlewares: { use(handler) { fastUiMiddleware = handler } } })
+    assert.equal(typeof fastUiMiddleware, 'function')
+    const responseHeaders = new Map()
+    let middlewareContinued = false
+    fastUiMiddleware(
+      { method: 'GET', url: '/' },
+      { setHeader(name, value) { responseHeaders.set(name.toLowerCase(), String(value)) } },
+      () => { middlewareContinued = true },
+    )
+    assert.equal(middlewareContinued, true)
+
+    const refreshPreamble = `<script type="module">\nimport RefreshRuntime from "/@react-refresh"\nRefreshRuntime.injectIntoGlobalHook(window)\nwindow.__vite_plugin_react_preamble_installed__ = true\n</script>\n<script type="module" src="/src/main.tsx"></script>`
+    const transformHook = securityPlugin.transformIndexHtml
+    const transformedHtml = await transformHook.handler(refreshPreamble)
+    const nonce = transformedHtml.match(/<script nonce="([^"]+)" type="module">/)?.[1]
+    assert.ok(nonce, 'React Refresh preamble must receive a nonce')
+    assert.match(responseHeaders.get('content-security-policy'), new RegExp(`script-src 'self' 'nonce-${nonce}'`))
+    assert.doesNotMatch(responseHeaders.get('content-security-policy'), /script-src[^;]*(?:'unsafe-inline'|'unsafe-eval')/)
+    assert.match(transformedHtml, /<script type="module" src="\/src\/main\.tsx"><\/script>/)
+    assert.doesNotMatch(transformedHtml, /<script nonce="[^"]+" type="module" src=/)
+  } finally {
+    for (const [name, value] of Object.entries(previousFastUiEnvironment)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
 
   const rollbackApproved = join(root, 'rollback-approved')
   const rollbackCanonical = join(root, 'rollback-canonical')
@@ -205,7 +265,7 @@ function global:Get-CimInstance {
   assert.match(rollback.stdout, /ANDALUCIA_PROTECTED_FRONTEND_RESTORED/)
   await assert.rejects(access(rollbackSession))
 
-  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, staleSessionCleanup: true, staleSessionIdempotent: true, validSessionPreserved: true, recordedProcessProtected: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
+  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, reactRefreshNonceApplied: true, unsafeScriptDirectivesAbsent: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, staleSessionCleanup: true, staleSessionIdempotent: true, validSessionPreserved: true, recordedProcessProtected: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
 } finally {
   await rm(root, { recursive: true, force: true })
 }
