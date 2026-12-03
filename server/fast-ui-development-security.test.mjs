@@ -86,9 +86,12 @@ try {
   assert.match(restoreSource, /\[int\]\$identity\.pid -ne \[int\]\$frontendOwners\[0\]/)
   assert.doesNotMatch(restoreSource, /\[int\]\$identity\.pid -ne \$protectedRuntime\.Process\.Id/)
   assert.match(restoreSource, /ANDALUCIA_FAST_UI_PROTECTED_START_TIME_MISMATCH/)
-  assert.match(restoreSource, /ParentProcessId -ne \$protectedRuntime\.Process\.Id/)
+  assert.match(restoreSource, /ParentProcessId -ne \$ExpectedLauncherPid/)
   assert.match(restoreSource, /GetFileName\(\[string\]\$frontendProcessRecord\.ExecutablePath\) -ne 'node\.exe'/)
-  assert.match(restoreSource, /CommandLine -notlike \"\*\$expectedApprovedRoot\*\"/)
+  assert.match(restoreSource, /CommandLine -notlike \"\*\$expectedRoot\*\"/)
+  assert.match(restoreSource, /ANDALUCIA_FAST_UI_STALE_SESSION_RECONCILED/)
+  assert.match(restoreSource, /ANDALUCIA_FAST_UI_SESSION_ALREADY_RECONCILED/)
+  assert.match(restoreSource, /ANDALUCIA_FAST_UI_RECORDED_EDITABLE_PROCESS_STILL_ACTIVE/)
   assert.match(configSource, /ANDALUCIA_FAST_UI_CONFIG_NOT_APPROVED/)
   assert.match(configSource, /FAST_UI_MUTATION_BLOCKED/)
   assert.match(configSource, /Content-Security-Policy/)
@@ -115,50 +118,94 @@ function Resolve-AndaluciaFastUiDevelopmentSource {
 }
 function Assert-AndaluciaFastUiShutdownGuard {}
 function Get-AndaluciaFastUiBackendState { [pscustomobject]@{ Pid=333 } }
-function Stop-AndaluciaFastUiOwnedFrontend {}
-function Start-AndaluciaFastUiViteProcess { [pscustomobject]@{ Process=[pscustomobject]@{ Id=111; HasExited=$false } } }
+function Stop-AndaluciaFastUiOwnedFrontend {
+  if ($env:ANDALUCIA_FIXTURE_STOP_MUST_NOT_RUN -eq '1') { throw 'ANDALUCIA_FIXTURE_STOP_WAS_CALLED' }
+  if ($env:ANDALUCIA_FIXTURE_STOP_SENTINEL -eq '1') { throw 'ANDALUCIA_FIXTURE_NORMAL_ROLLBACK_REACHED' }
+}
+function Start-AndaluciaFastUiViteProcess {
+  $identity = @{ version='andalucia-frontend-runtime-v1'; pid=222; startedAt='${startedAt}'; sourceRoot=${ps(rollbackApproved)}; sourceSha='${approvedSha}'; canonicalProjectRoot=${ps(rollbackCanonical)}; port=5173 }
+  $identity | ConvertTo-Json -Compress | Set-Content -LiteralPath ${ps(rollbackIdentity)} -Encoding UTF8
+  [pscustomobject]@{ Process=[pscustomobject]@{ Id=111; HasExited=$false } }
+}
 function Wait-AndaluciaFastUiFrontend {}
 Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Assert-AndaluciaFastUiShutdownGuard,Get-AndaluciaFastUiBackendState,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend
 `)
-  const writeRollbackState = async () => {
-    await writeFile(rollbackSession, JSON.stringify({ version: 'andalucia-fast-ui-development-v1', approvedSha, baselineTreeSha: baselineTree, editableSourceRoot: rollbackEditable, backendPid: 333 }))
-    await writeFile(rollbackIdentity, JSON.stringify({ version: 'andalucia-frontend-runtime-v1', pid: 222, startedAt, sourceRoot: rollbackApproved, sourceSha: approvedSha, canonicalProjectRoot: rollbackCanonical, port: 5173 }))
+  await writeFile(join(rollbackCanonical, '.runtime', 'approved-runtime-source.json'), JSON.stringify({ version: 'andalucia-approved-runtime-source-v1', approvedSha, sourceRoot: rollbackApproved }))
+  const writeRollbackState = async ({ sourceRoot = rollbackApproved, mode } = {}) => {
+    await writeFile(rollbackSession, JSON.stringify({ version: 'andalucia-fast-ui-development-v1', approvedSha, baselineTreeSha: baselineTree, editableSourceRoot: rollbackEditable, backendPid: 333, frontendPid: 444, frontendLauncherPid: 555 }))
+    await writeFile(rollbackIdentity, JSON.stringify({ version: 'andalucia-frontend-runtime-v1', pid: 222, startedAt, sourceRoot, sourceSha: approvedSha, canonicalProjectRoot: rollbackCanonical, port: 5173, ...(mode ? { mode } : {}) }))
   }
-  const runRollback = ({ ownerPid = 222, processStartedAt = startedAt, parentPid = 111 } = {}) => {
+  const runRollback = ({ ownerPid = 222, processStartedAt = startedAt, parentPid = 111, recordedProcessActive = false, stopMustNotRun = false, stopSentinel = false } = {}) => {
     const command = `
 function global:Get-NetTCPConnection { [pscustomobject]@{ LocalAddress='127.0.0.1'; LocalPort=5173; OwningProcess=${ownerPid}; State='Listen' } }
 function global:Get-Process { [pscustomobject]@{ Id=222; StartTime=[DateTime]::Parse(${ps(processStartedAt)}); HasExited=$false } }
-function global:Get-CimInstance { [pscustomobject]@{ ProcessId=222; ParentProcessId=${parentPid}; ExecutablePath='C:\\Program Files\\nodejs\\node.exe'; CommandLine='node vite ${rollbackApproved}' } }
+function global:Get-CimInstance {
+  param([string]$ClassName,[string]$Filter)
+  $requestedPid = if ($Filter -match 'ProcessId=(\\d+)') { [int]$Matches[1] } else { 0 }
+  if ($requestedPid -eq 222) { return [pscustomobject]@{ ProcessId=222; ParentProcessId=${parentPid}; ExecutablePath='C:\\Program Files\\nodejs\\node.exe'; CommandLine='node vite ${rollbackApproved}' } }
+  if ($requestedPid -eq 111) { return [pscustomobject]@{ ProcessId=111; ParentProcessId=1; ExecutablePath='C:\\Windows\\System32\\cmd.exe'; CommandLine='vite.cmd --root ${rollbackApproved}' } }
+  if (${recordedProcessActive ? '$true' : '$false'} -and $requestedPid -in @(444,555)) { return [pscustomobject]@{ ProcessId=$requestedPid; ParentProcessId=1; ExecutablePath='C:\\Program Files\\nodejs\\node.exe'; CommandLine='old editable vite' } }
+  return $null
+}
 & ${ps(rollbackScript)} -ApprovedSourceRoot ${ps(rollbackApproved)} -CanonicalProjectRoot ${ps(rollbackCanonical)}
 `
-    return spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', command], { encoding: 'utf8' })
+    return spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', command], {
+      encoding: 'utf8',
+      env: { ...process.env, ANDALUCIA_FIXTURE_STOP_MUST_NOT_RUN: stopMustNotRun ? '1' : '0', ANDALUCIA_FIXTURE_STOP_SENTINEL: stopSentinel ? '1' : '0' },
+    })
   }
 
+  // Exact defect: protected frontend is active while only the old Fast UI session remains.
   await writeRollbackState()
-  let rollback = runRollback()
+  let rollback = runRollback({ stopMustNotRun: true })
   assert.equal(rollback.status, 0, rollback.stderr || rollback.stdout)
-  assert.match(rollback.stdout, /ANDALUCIA_PROTECTED_FRONTEND_RESTORED/)
+  assert.match(rollback.stdout, /ANDALUCIA_FAST_UI_STALE_SESSION_RECONCILED/)
   await assert.rejects(access(rollbackSession))
 
+  // Repeated reconciliation validates protected state and succeeds without a session record.
+  rollback = runRollback({ stopMustNotRun: true })
+  assert.equal(rollback.status, 0, rollback.stderr || rollback.stdout)
+  assert.match(rollback.stdout, /ANDALUCIA_FAST_UI_SESSION_ALREADY_RECONCILED/)
+
   await writeRollbackState()
-  rollback = runRollback({ ownerPid: 999 })
+  rollback = runRollback({ ownerPid: 999, stopMustNotRun: true })
   assert.notEqual(rollback.status, 0)
   assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_PROTECTED_IDENTITY_MISMATCH/)
   await access(rollbackSession)
 
   await writeRollbackState()
-  rollback = runRollback({ processStartedAt: new Date(Date.parse(startedAt) - 60_000).toISOString() })
+  rollback = runRollback({ processStartedAt: new Date(Date.parse(startedAt) - 60_000).toISOString(), stopMustNotRun: true })
   assert.notEqual(rollback.status, 0)
   assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_PROTECTED_START_TIME_MISMATCH/)
   await access(rollbackSession)
 
   await writeRollbackState()
-  rollback = runRollback({ parentPid: 444 })
+  rollback = runRollback({ parentPid: 444, stopMustNotRun: true })
   assert.notEqual(rollback.status, 0)
   assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_PROTECTED_PROCESS_RELATIONSHIP_MISMATCH/)
   await access(rollbackSession)
 
-  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, staleSessionCleanup: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
+  await writeRollbackState()
+  rollback = runRollback({ recordedProcessActive: true, stopMustNotRun: true })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_RECORDED_EDITABLE_PROCESS_STILL_ACTIVE/)
+  await access(rollbackSession)
+
+  // A valid active Fast UI identity must follow normal rollback and cannot be cleared as stale.
+  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development' })
+  rollback = runRollback({ stopSentinel: true })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FIXTURE_NORMAL_ROLLBACK_REACHED/)
+  await access(rollbackSession)
+
+  // Normal Fast UI-to-protected rollback remains functional.
+  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development' })
+  rollback = runRollback()
+  assert.equal(rollback.status, 0, rollback.stderr || rollback.stdout)
+  assert.match(rollback.stdout, /ANDALUCIA_PROTECTED_FRONTEND_RESTORED/)
+  await assert.rejects(access(rollbackSession))
+
+  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, staleSessionCleanup: true, staleSessionIdempotent: true, validSessionPreserved: true, recordedProcessProtected: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
 } finally {
   await rm(root, { recursive: true, force: true })
 }
