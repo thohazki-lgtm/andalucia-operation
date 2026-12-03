@@ -8,6 +8,23 @@ function Test-AndaluciaScheduledTaskRunning {
   return $State -eq 'Running' -or $LastTaskResult -eq 267009
 }
 
+function Get-AndaluciaRuntimeState {
+  param(
+    [Parameter(Mandatory)][bool]$FrontendPresent,
+    [Parameter(Mandatory)][bool]$BackendPresent,
+    [Parameter(Mandatory)][bool]$FrontendOwnershipVerified,
+    [Parameter(Mandatory)][bool]$BackendOwnershipVerified
+  )
+
+  if (($FrontendPresent -and -not $FrontendOwnershipVerified) -or ($BackendPresent -and -not $BackendOwnershipVerified)) {
+    return 'UNKNOWN_OR_AMBIGUOUS_OWNERSHIP'
+  }
+  if ($FrontendPresent -and $BackendPresent) { return 'FULLY_HEALTHY_RUNTIME' }
+  if ($FrontendPresent) { return 'FRONTEND_ONLY_RUNTIME' }
+  if ($BackendPresent) { return 'BACKEND_ONLY_RUNTIME' }
+  return 'FULLY_STOPPED_RUNTIME'
+}
+
 function Get-AndaluciaRuntimeRecoveryDecision {
   param(
     [Parameter(Mandatory)][bool]$FrontendHealthy,
@@ -17,21 +34,34 @@ function Get-AndaluciaRuntimeRecoveryDecision {
     [Parameter(Mandatory)][string]$TaskState
   )
 
-  if ($FrontendHealthy -and $BackendHealthy) { return 'ALREADY_RUNNING' }
-  if ($BackendHealthy -and -not $FrontendHealthy) {
-    if ($ActivePorts -contains 5173 -or $ActivePorts -contains 5174) { return 'BLOCKED_FRONTEND_PORT_OCCUPIED' }
-    return 'RECOVER_FRONTEND_ONLY'
+  $frontendPortPresent = $ActivePorts -contains 5173 -or $ActivePorts -contains 5174
+  $backendPortPresent = $ActivePorts -contains 3001
+  $state = Get-AndaluciaRuntimeState `
+    -FrontendPresent ($FrontendHealthy -or $frontendPortPresent) `
+    -BackendPresent ($BackendHealthy -or $backendPortPresent) `
+    -FrontendOwnershipVerified ($FrontendHealthy -or -not $frontendPortPresent) `
+    -BackendOwnershipVerified ($BackendHealthy -or -not $backendPortPresent)
+
+  switch ($state) {
+    'FULLY_HEALTHY_RUNTIME' { return 'ALREADY_RUNNING' }
+    'BACKEND_ONLY_RUNTIME' { return 'RECOVER_FRONTEND_ONLY' }
+    'FRONTEND_ONLY_RUNTIME' {
+      if ($MarkerPresent) { return 'BLOCKED_DATABASE_OWNERSHIP_REVIEW' }
+      return 'RECOVER_BACKEND_ONLY'
+    }
+    'UNKNOWN_OR_AMBIGUOUS_OWNERSHIP' {
+      if ($BackendHealthy -and $frontendPortPresent) { return 'BLOCKED_FRONTEND_PORT_OCCUPIED' }
+      if ($FrontendHealthy -and $backendPortPresent) { return 'BLOCKED_BACKEND_PORT_OCCUPIED' }
+      return 'BLOCKED_PARTIAL_RUNTIME'
+    }
+    'FULLY_STOPPED_RUNTIME' {
+      if ($MarkerPresent) { return 'BLOCKED_DATABASE_OWNERSHIP_REVIEW' }
+      if ($TaskState -eq 'Ready') { return 'START_GUARDED_RUNTIME' }
+      if ($TaskState -eq 'Running') { return 'WAIT_GUARDED_RUNTIME' }
+      return 'BLOCKED_TASK_NOT_READY'
+    }
+    default { return 'BLOCKED_PARTIAL_RUNTIME' }
   }
-  if ($FrontendHealthy -and -not $BackendHealthy) {
-    if ($MarkerPresent) { return 'BLOCKED_DATABASE_OWNERSHIP_REVIEW' }
-    if ($ActivePorts -contains 3001) { return 'BLOCKED_BACKEND_PORT_OCCUPIED' }
-    return 'RECOVER_BACKEND_ONLY'
-  }
-  if ($ActivePorts.Count -gt 0) { return 'BLOCKED_PARTIAL_RUNTIME' }
-  if ($MarkerPresent) { return 'BLOCKED_DATABASE_OWNERSHIP_REVIEW' }
-  if ($TaskState -eq 'Ready') { return 'START_GUARDED_RUNTIME' }
-  if ($TaskState -eq 'Running') { return 'WAIT_GUARDED_RUNTIME' }
-  return 'BLOCKED_TASK_NOT_READY'
 }
 
 function Get-AndaluciaJobFailureDetail {
@@ -47,4 +77,4 @@ function Get-AndaluciaJobFailureDetail {
   return 'UNKNOWN_JOB_FAILURE'
 }
 
-Export-ModuleMember -Function Test-AndaluciaScheduledTaskRunning,Get-AndaluciaRuntimeRecoveryDecision,Get-AndaluciaJobFailureDetail
+Export-ModuleMember -Function Test-AndaluciaScheduledTaskRunning,Get-AndaluciaRuntimeState,Get-AndaluciaRuntimeRecoveryDecision,Get-AndaluciaJobFailureDetail
