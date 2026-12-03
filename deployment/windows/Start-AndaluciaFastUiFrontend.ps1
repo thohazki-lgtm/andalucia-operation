@@ -37,7 +37,20 @@ try {
   if ($backendAfter.Pid -ne $backendBefore.Pid) { throw 'ANDALUCIA_FAST_UI_BACKEND_PID_CHANGED' }
   $identityPath = Join-Path $canonicalRoot '.runtime\frontend-runtime-identity.json'
   $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
-  if ([int]$identity.pid -ne $developmentRuntime.Process.Id -or [string]$identity.mode -ne 'fast_ui_development') { throw 'ANDALUCIA_FAST_UI_DEVELOPMENT_IDENTITY_MISMATCH' }
+  $frontendListeners = @(Get-NetTCPConnection -State Listen -LocalPort 5173 -ErrorAction Stop | Where-Object { $_.LocalAddress -in @('127.0.0.1','::1') })
+  $frontendOwners = @($frontendListeners | Select-Object -ExpandProperty OwningProcess -Unique)
+  $expectedEditableRoot = [IO.Path]::GetFullPath($source.EditableSourceRoot).TrimEnd('\')
+  if ($developmentRuntime.Process.HasExited -or
+      $frontendOwners.Count -ne 1 -or
+      [int]$identity.pid -ne [int]$frontendOwners[0] -or
+      [string]$identity.mode -ne 'fast_ui_development' -or
+      [IO.Path]::GetFullPath([string]$identity.sourceRoot).TrimEnd('\') -ne $expectedEditableRoot -or
+      [string]$identity.sourceSha -ne $source.ApprovedSha -or
+      [int]$identity.backendPid -ne $backendBefore.Pid -or
+      [int]$identity.port -ne 5173) { throw 'ANDALUCIA_FAST_UI_DEVELOPMENT_IDENTITY_MISMATCH' }
+  $frontendProcess = Get-Process -Id ([int]$identity.pid) -ErrorAction Stop
+  $recordedFrontendStart = [DateTime]::Parse([string]$identity.startedAt).ToUniversalTime()
+  if ([Math]::Abs(($frontendProcess.StartTime.ToUniversalTime() - $recordedFrontendStart).TotalSeconds) -gt 5) { throw 'ANDALUCIA_FAST_UI_DEVELOPMENT_START_TIME_MISMATCH' }
   [ordered]@{
     version = 'andalucia-fast-ui-development-v1'
     activatedAt = [DateTime]::UtcNow.ToString('o')
@@ -48,7 +61,8 @@ try {
     baselineTreeSha = $source.BaselineTreeSha
     changedPaths = @($source.ChangedPaths)
     backendPid = $backendBefore.Pid
-    frontendPid = $developmentRuntime.Process.Id
+    frontendPid = [int]$identity.pid
+    frontendLauncherPid = $developmentRuntime.Process.Id
     port = 5173
   } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $sessionPath -Encoding UTF8
   Write-Output 'ANDALUCIA_FAST_UI_STARTED'
