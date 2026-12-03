@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
-const root = await mkdtemp(join(tmpdir(), 'andalucia-fast-ui-security-'))
+const fixtureRoot = resolve('.tmp-tests')
+await mkdir(fixtureRoot, { recursive: true })
+const root = await mkdtemp(join(fixtureRoot, 'andalucia-fast-ui-security-'))
 const repository = join(root, 'repository')
 const approved = join(root, 'approved')
 const editable = join(root, 'editable')
@@ -81,12 +82,83 @@ try {
   assert.doesNotMatch(startSource, /\[int\]\$identity\.pid -ne \$developmentRuntime\.Process\.Id/)
   assert.match(startSource, /ANDALUCIA_FAST_UI_DEVELOPMENT_START_TIME_MISMATCH/)
   assert.match(restoreSource, /ProtectedFrontend/)
+  assert.match(restoreSource, /frontendOwners\.Count -ne 1/)
+  assert.match(restoreSource, /\[int\]\$identity\.pid -ne \[int\]\$frontendOwners\[0\]/)
+  assert.doesNotMatch(restoreSource, /\[int\]\$identity\.pid -ne \$protectedRuntime\.Process\.Id/)
+  assert.match(restoreSource, /ANDALUCIA_FAST_UI_PROTECTED_START_TIME_MISMATCH/)
+  assert.match(restoreSource, /ParentProcessId -ne \$protectedRuntime\.Process\.Id/)
+  assert.match(restoreSource, /GetFileName\(\[string\]\$frontendProcessRecord\.ExecutablePath\) -ne 'node\.exe'/)
+  assert.match(restoreSource, /CommandLine -notlike \"\*\$expectedApprovedRoot\*\"/)
   assert.match(configSource, /ANDALUCIA_FAST_UI_CONFIG_NOT_APPROVED/)
   assert.match(configSource, /FAST_UI_MUTATION_BLOCKED/)
   assert.match(configSource, /Content-Security-Policy/)
   assert.match(configSource, /fast_ui_development/)
   assert.match(configSource, /await context\.server\.close\(\)/)
-  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, directTerminationAbsent: true }, null, 2))
+
+  const rollbackApproved = join(root, 'rollback-approved')
+  const rollbackCanonical = join(root, 'rollback-canonical')
+  const rollbackEditable = join(root, 'rollback-editable')
+  const rollbackModule = join(rollbackApproved, 'deployment', 'windows', 'AndaluciaFastUiDevelopment.psm1')
+  const rollbackScript = resolve('deployment/windows/Restore-AndaluciaProtectedFrontend.ps1')
+  const rollbackSession = join(rollbackCanonical, '.runtime', 'fast-ui-development.json')
+  const rollbackIdentity = join(rollbackCanonical, '.runtime', 'frontend-runtime-identity.json')
+  const approvedSha = 'a'.repeat(40)
+  const baselineTree = 'b'.repeat(40)
+  const startedAt = new Date(Date.now() - 2_000).toISOString()
+  await mkdir(join(rollbackApproved, 'deployment', 'windows'), { recursive: true })
+  await mkdir(join(rollbackCanonical, '.runtime'), { recursive: true })
+  await mkdir(rollbackEditable, { recursive: true })
+  await writeFile(rollbackModule, `
+function Resolve-AndaluciaFastUiDevelopmentSource {
+  param([string]$EditableSourceRoot,[string]$ApprovedSourceRoot,[string]$CanonicalProjectRoot)
+  [pscustomobject]@{ EditableSourceRoot=[IO.Path]::GetFullPath($EditableSourceRoot); ApprovedSourceRoot=[IO.Path]::GetFullPath($ApprovedSourceRoot).TrimEnd('\\'); ApprovedSha='${approvedSha}'; BaselineTreeSha='${baselineTree}' }
+}
+function Assert-AndaluciaFastUiShutdownGuard {}
+function Get-AndaluciaFastUiBackendState { [pscustomobject]@{ Pid=333 } }
+function Stop-AndaluciaFastUiOwnedFrontend {}
+function Start-AndaluciaFastUiViteProcess { [pscustomobject]@{ Process=[pscustomobject]@{ Id=111; HasExited=$false } } }
+function Wait-AndaluciaFastUiFrontend {}
+Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Assert-AndaluciaFastUiShutdownGuard,Get-AndaluciaFastUiBackendState,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend
+`)
+  const writeRollbackState = async () => {
+    await writeFile(rollbackSession, JSON.stringify({ version: 'andalucia-fast-ui-development-v1', approvedSha, baselineTreeSha: baselineTree, editableSourceRoot: rollbackEditable, backendPid: 333 }))
+    await writeFile(rollbackIdentity, JSON.stringify({ version: 'andalucia-frontend-runtime-v1', pid: 222, startedAt, sourceRoot: rollbackApproved, sourceSha: approvedSha, canonicalProjectRoot: rollbackCanonical, port: 5173 }))
+  }
+  const runRollback = ({ ownerPid = 222, processStartedAt = startedAt, parentPid = 111 } = {}) => {
+    const command = `
+function global:Get-NetTCPConnection { [pscustomobject]@{ LocalAddress='127.0.0.1'; LocalPort=5173; OwningProcess=${ownerPid}; State='Listen' } }
+function global:Get-Process { [pscustomobject]@{ Id=222; StartTime=[DateTime]::Parse(${ps(processStartedAt)}); HasExited=$false } }
+function global:Get-CimInstance { [pscustomobject]@{ ProcessId=222; ParentProcessId=${parentPid}; ExecutablePath='C:\\Program Files\\nodejs\\node.exe'; CommandLine='node vite ${rollbackApproved}' } }
+& ${ps(rollbackScript)} -ApprovedSourceRoot ${ps(rollbackApproved)} -CanonicalProjectRoot ${ps(rollbackCanonical)}
+`
+    return spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', command], { encoding: 'utf8' })
+  }
+
+  await writeRollbackState()
+  let rollback = runRollback()
+  assert.equal(rollback.status, 0, rollback.stderr || rollback.stdout)
+  assert.match(rollback.stdout, /ANDALUCIA_PROTECTED_FRONTEND_RESTORED/)
+  await assert.rejects(access(rollbackSession))
+
+  await writeRollbackState()
+  rollback = runRollback({ ownerPid: 999 })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_PROTECTED_IDENTITY_MISMATCH/)
+  await access(rollbackSession)
+
+  await writeRollbackState()
+  rollback = runRollback({ processStartedAt: new Date(Date.parse(startedAt) - 60_000).toISOString() })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_PROTECTED_START_TIME_MISMATCH/)
+  await access(rollbackSession)
+
+  await writeRollbackState()
+  rollback = runRollback({ parentPid: 444 })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_PROTECTED_PROCESS_RELATIONSHIP_MISMATCH/)
+  await access(rollbackSession)
+
+  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, staleSessionCleanup: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
 } finally {
   await rm(root, { recursive: true, force: true })
 }
