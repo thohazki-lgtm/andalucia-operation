@@ -30,8 +30,28 @@ try {
   if ($backendAfter.Pid -ne $backendBefore.Pid) { throw 'ANDALUCIA_FAST_UI_BACKEND_PID_CHANGED' }
   $identityPath = Join-Path $canonicalRoot '.runtime\frontend-runtime-identity.json'
   $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
-  if ([int]$identity.pid -ne $protectedRuntime.Process.Id -or [IO.Path]::GetFullPath([string]$identity.sourceRoot).TrimEnd('\') -ne $source.ApprovedSourceRoot) {
+  $frontendListeners = @(Get-NetTCPConnection -State Listen -LocalPort 5173 -ErrorAction Stop | Where-Object { $_.LocalAddress -in @('127.0.0.1','::1') })
+  $frontendOwners = @($frontendListeners | Select-Object -ExpandProperty OwningProcess -Unique)
+  $expectedApprovedRoot = [IO.Path]::GetFullPath($source.ApprovedSourceRoot).TrimEnd('\')
+  if ($protectedRuntime.Process.HasExited -or
+      $frontendOwners.Count -ne 1 -or
+      [int]$identity.pid -ne [int]$frontendOwners[0] -or
+      [IO.Path]::GetFullPath([string]$identity.sourceRoot).TrimEnd('\') -ne $expectedApprovedRoot -or
+      [string]$identity.sourceSha -ne $source.ApprovedSha -or
+      [int]$identity.port -ne 5173) {
     throw 'ANDALUCIA_FAST_UI_PROTECTED_IDENTITY_MISMATCH'
+  }
+  $frontendProcess = Get-Process -Id ([int]$identity.pid) -ErrorAction Stop
+  $recordedFrontendStart = [DateTime]::Parse([string]$identity.startedAt).ToUniversalTime()
+  if ([Math]::Abs(($frontendProcess.StartTime.ToUniversalTime() - $recordedFrontendStart).TotalSeconds) -gt 5) {
+    throw 'ANDALUCIA_FAST_UI_PROTECTED_START_TIME_MISMATCH'
+  }
+  $frontendProcessRecord = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$identity.pid)" -ErrorAction Stop
+  if (-not $frontendProcessRecord -or
+      [int]$frontendProcessRecord.ParentProcessId -ne $protectedRuntime.Process.Id -or
+      [IO.Path]::GetFileName([string]$frontendProcessRecord.ExecutablePath) -ne 'node.exe' -or
+      [string]$frontendProcessRecord.CommandLine -notlike "*$expectedApprovedRoot*") {
+    throw 'ANDALUCIA_FAST_UI_PROTECTED_PROCESS_RELATIONSHIP_MISMATCH'
   }
   Remove-Item -LiteralPath $sessionPath -Force
   Write-Output 'ANDALUCIA_PROTECTED_FRONTEND_RESTORED'
