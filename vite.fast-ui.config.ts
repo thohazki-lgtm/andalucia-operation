@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { isAbsolute, relative, resolve } from 'node:path'
@@ -23,6 +24,8 @@ if (editableRoot === approvedRoot || editableRoot === canonicalRoot || editableR
 const runtimeDirectory = resolve(canonicalRoot, '.runtime')
 const gracefulShutdownRequest = resolve(runtimeDirectory, 'frontend-shutdown.request')
 const frontendRuntimeIdentity = resolve(runtimeDirectory, 'frontend-runtime-identity.json')
+const fastUiScriptNonce = randomBytes(18).toString('base64')
+const fastUiContentSecurityPolicy = `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'nonce-${fastUiScriptNonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:5173 ws://localhost:5173 ws://[::1]:5173`
 const normalizedRelative = (file: string) => relative(editableRoot, resolve(file)).replaceAll('\\', '/')
 const allowedUiPath = (file: string) => {
   const path = normalizedRelative(file)
@@ -42,7 +45,7 @@ const secureFastUiPolicy = (): Plugin => ({
   },
   configureServer(server) {
     server.middlewares.use((request, response, next) => {
-      response.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:5173 ws://localhost:5173 ws://[::1]:5173")
+      response.setHeader('Content-Security-Policy', fastUiContentSecurityPolicy)
       response.setHeader('X-Content-Type-Options', 'nosniff')
       response.setHeader('Referrer-Policy', 'no-referrer')
       const method = (request.method || 'GET').toUpperCase()
@@ -56,6 +59,12 @@ const secureFastUiPolicy = (): Plugin => ({
       }
       next()
     })
+  },
+  transformIndexHtml: {
+    order: 'post',
+    handler(html) {
+      return html.replace(/<script\b(?![^>]*\bsrc=)(?![^>]*\bnonce=)([^>]*)>/gi, `<script nonce="${fastUiScriptNonce}"$1>`)
+    },
   },
   async handleHotUpdate(context) {
     if (allowedUiPath(context.file)) return
