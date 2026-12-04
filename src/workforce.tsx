@@ -10,7 +10,7 @@ const displayDate = (value: string) => new Intl.DateTimeFormat('en-GB', { day: '
 const displayEntitlement = (value: number | null | undefined) => value === null ? 'Unconfigured' : value === undefined ? '—' : value
 const NON_AL_YEARLY_CLASSIFICATIONS = YEARLY_ENTITLEMENT_LEAVE_CLASSIFICATIONS.filter(classification => classification !== 'annualLeave')
 
-export function LeaveTypesPanel({ dutyCodes, onActivate }: { dutyCodes: ConfigOption[]; onActivate: (code: string) => Promise<void> }) {
+export function LeaveTypesPanel({ dutyCodes, onActivate, readOnly = false }: { dutyCodes: ConfigOption[]; onActivate: (code: string) => Promise<void>; readOnly?: boolean }) {
   const [activatingCode, setActivatingCode] = useState<string | null>(null)
   const [activationError, setActivationError] = useState('')
   const leaveTypes = CORE_DUTY_CODES.map(definition => {
@@ -23,9 +23,9 @@ export function LeaveTypesPanel({ dutyCodes, onActivate }: { dutyCodes: ConfigOp
     <div className="leave-type-grid" aria-label="Protected leave types">{leaveTypes.map(item => <article className="leave-type-card" key={item.code}>
       <span className="leave-type-code" style={{ borderColor: item.color, color: item.color }}>{item.code}</span>
       <div><strong>{item.label}</strong>{LEAVE_CLASSIFICATION_LABELS[item.classification] !== item.label && <small>{LEAVE_CLASSIFICATION_LABELS[item.classification]}</small>}</div>
-      {item.configured && item.active ? <span className="leave-type-state active">Configured</span> : <button type="button" className="secondary activate-duty-code" disabled={activatingCode !== null} onClick={() => void activate(item.code)}>{activatingCode === item.code ? 'Activating…' : 'Activate Duty Code'}</button>}
+      {item.configured && item.active ? <span className="leave-type-state active">Configured</span> : readOnly ? <span className="leave-type-state">Unavailable</span> : <button type="button" className="secondary activate-duty-code" disabled={activatingCode !== null} onClick={() => void activate(item.code)}>{activatingCode === item.code ? 'Activating…' : 'Activate Duty Code'}</button>}
     </article>)}</div>
-    {activationError && <p className="save-error" role="alert">{activationError}</p>}
+    {readOnly && <p className="configuration-source-note"><b>Read only:</b> Leave Type identities and availability are controlled by management.</p>}{activationError && <p className="save-error" role="alert">{activationError}</p>}
   </article>
 }
 
