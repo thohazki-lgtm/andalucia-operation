@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 const root = resolve('.')
 const startupPath = resolve(root, 'deployment/windows/Start-AndaluciaNormalRuntime.ps1')
@@ -39,6 +40,8 @@ assert.match(startup, /Start-ScheduledTask -TaskName \$taskName/)
 assert.match(startup, /RECOVER_FRONTEND_ONLY/)
 assert.match(startup, /RECOVER_BACKEND_ONLY/)
 assert.match(startup, /Start-AndaluciaApprovedComponent/)
+assert.match(startup, /\$env:ANDALUCIA_CANONICAL_PROJECT_ROOT = \$projectRoot/)
+assert.match(startup, /\$env:ANDALUCIA_ACTIVE_SOURCE_SHA = \[string\]\$ApprovedSource\.Sha/)
 assert.match(startup, /NORMAL_START_DATABASE_OWNERSHIP_REQUIRES_REVIEW/)
 assert.match(startup, /runtime-schema-activation-control\.ts/)
 assert.match(startup, /Start-Process[^\n]+-WindowStyle Hidden/)
@@ -47,6 +50,52 @@ assert.match(startup, /Get-AndaluciaStartupDiagnostic\.ps1/)
 assert.ok(startup.indexOf('Get-AndaluciaApprovedSourceState') < startup.indexOf('Start-ScheduledTask'))
 assert.ok(startup.indexOf('NORMAL_START_DATABASE_OWNERSHIP_REQUIRES_REVIEW') < startup.indexOf('Start-ScheduledTask'))
 assert.ok(startup.indexOf('ALREADY_RUNNING') < startup.indexOf('Start-ScheduledTask'))
+
+const fixtureRoot = await mkdtemp(join(tmpdir(), 'andalucia-normal-frontend-identity-'))
+try {
+  const fixtureSource = join(fixtureRoot, 'approved-source')
+  const fixtureCanonical = join(fixtureRoot, 'canonical')
+  const fixtureRuntime = join(fixtureCanonical, '.runtime', 'logs')
+  const fixtureVite = join(fixtureCanonical, 'node_modules', '.bin', 'vite.cmd')
+  const fixtureCapture = join(fixtureRoot, 'captured-frontend-launch.json')
+  await Promise.all([
+    mkdir(fixtureSource, { recursive: true }),
+    mkdir(fixtureRuntime, { recursive: true }),
+    mkdir(resolve(fixtureVite, '..'), { recursive: true }),
+  ])
+  await writeFile(fixtureVite, '@echo off\r\n', 'utf8')
+  const ps = `
+$tokens=$null
+$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile('${startupPath.replaceAll("'", "''")}',[ref]$tokens,[ref]$errors)
+if($errors.Count){throw 'fixture parse failed'}
+$functionAst=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Start-AndaluciaApprovedComponent'},$true)
+Invoke-Expression $functionAst.Extent.Text
+$sourceRoot='${fixtureSource.replaceAll("'", "''")}'
+$projectRoot='${fixtureCanonical.replaceAll("'", "''")}'
+$runtimeLogRoot='${fixtureRuntime.replaceAll("'", "''")}'
+$viteCommand='${fixtureVite.replaceAll("'", "''")}'
+function Start-Process {
+  param($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle,$RedirectStandardOutput,$RedirectStandardError)
+  $captured=[ordered]@{
+    canonicalProjectRoot=$env:ANDALUCIA_CANONICAL_PROJECT_ROOT
+    activeSourceSha=$env:ANDALUCIA_ACTIVE_SOURCE_SHA
+    workingDirectory=$WorkingDirectory
+    filePath=$FilePath
+  } | ConvertTo-Json -Compress
+  [IO.File]::WriteAllText('${fixtureCapture.replaceAll("'", "''")}',$captured,[Text.UTF8Encoding]::new($false))
+}
+Start-AndaluciaApprovedComponent -Component Frontend -ApprovedSource ([pscustomobject]@{Sha='0123456789abcdef0123456789abcdef01234567'})
+`
+  execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', ps], { stdio: 'pipe' })
+  const captured = JSON.parse(await readFile(fixtureCapture, 'utf8'))
+  assert.equal(resolve(captured.canonicalProjectRoot), resolve(fixtureCanonical))
+  assert.equal(captured.activeSourceSha, '0123456789abcdef0123456789abcdef01234567')
+  assert.equal(resolve(captured.workingDirectory), resolve(fixtureSource))
+  assert.equal(resolve(captured.filePath), resolve(fixtureVite))
+} finally {
+  await rm(fixtureRoot, { recursive: true, force: true })
+}
 
 assert.doesNotMatch(startup, /Read-Host|Get-Credential|password\s*=|prepare-stopped-main-activation|ManagerAuthorizedRestart/i)
 assert.doesNotMatch(startup, /Remove-Item[^\r\n]*(postmaster|marker)|db:migrate|stale-marker:recover/i)
@@ -73,6 +122,7 @@ console.log(JSON.stringify({
   atLogonAutomationPreserved: true,
   oneClickFallbackPrepared: true,
   frontendOnlyRecoveryPrepared: true,
+  frontendIdentityCanonicalBindingVerified: true,
   backendReleasedOwnershipRecoveryPrepared: true,
   restrictedListenerFallbackPrepared: true,
   canonicalDatabaseTouched: false,
