@@ -34,11 +34,16 @@ const run = (file, args, options = {}) => new Promise((resolveRun, rejectRun) =>
 const runController = frontendOwnerPid => run('powershell.exe', [
   '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
   '-Command',
-  `function Get-NetTCPConnection { [CmdletBinding()] param([string]$State); [pscustomobject]@{ LocalPort = ${fixturePort}; OwningProcess = [int]$env:ANDALUCIA_FIXTURE_FRONTEND_OWNER_PID } }; & $env:ANDALUCIA_FIXTURE_STOP_CONTROLLER -CanonicalProjectRoot $env:ANDALUCIA_FIXTURE_CANONICAL_ROOT`,
+  `function Get-NetTCPConnection { [CmdletBinding()] param([string]$State); [pscustomobject]@{ LocalPort = ${fixturePort}; OwningProcess = [int]$env:ANDALUCIA_FIXTURE_FRONTEND_OWNER_PID } }; function Get-CimInstance { [CmdletBinding()] param([string]$ClassName,[string]$Filter); if ($Filter -eq "ProcessId=$env:ANDALUCIA_FIXTURE_FRONTEND_OWNER_PID") { [pscustomobject]@{ ProcessId=[int]$env:ANDALUCIA_FIXTURE_FRONTEND_OWNER_PID; ParentProcessId=[int]$env:ANDALUCIA_FIXTURE_WRAPPER_PID; ExecutablePath=$env:ANDALUCIA_FIXTURE_NODE_PATH; CommandLine=$env:ANDALUCIA_FIXTURE_NODE_COMMAND } } elseif ($Filter -eq "ProcessId=$env:ANDALUCIA_FIXTURE_WRAPPER_PID") { [pscustomobject]@{ ProcessId=[int]$env:ANDALUCIA_FIXTURE_WRAPPER_PID; ParentProcessId=1; ExecutablePath=(Join-Path $env:SystemRoot 'System32\\cmd.exe'); CommandLine=$env:ANDALUCIA_FIXTURE_WRAPPER_COMMAND; CreationDate=[DateTime]::Parse($env:ANDALUCIA_FIXTURE_WRAPPER_STARTED_AT) } } }; & $env:ANDALUCIA_FIXTURE_STOP_CONTROLLER -CanonicalProjectRoot $env:ANDALUCIA_FIXTURE_CANONICAL_ROOT`,
 ], {
   env: {
     ...process.env,
     ANDALUCIA_FIXTURE_FRONTEND_OWNER_PID: String(frontendOwnerPid),
+    ANDALUCIA_FIXTURE_WRAPPER_PID: String(frontendOwnerPid + 500_000),
+    ANDALUCIA_FIXTURE_NODE_PATH: process.execPath,
+    ANDALUCIA_FIXTURE_NODE_COMMAND: `"${process.execPath}" "${join(liveRoot, 'node_modules', 'vite', 'bin', 'vite.js')}" --host 127.0.0.1 --port ${fixturePort} --strictPort "${liveRoot}"`,
+    ANDALUCIA_FIXTURE_WRAPPER_COMMAND: `cmd.exe /d /c "${join(canonicalRoot, 'node_modules', '.bin', 'vite.cmd')}" --host 127.0.0.1 --port ${fixturePort} --strictPort "${liveRoot}"`,
+    ANDALUCIA_FIXTURE_WRAPPER_STARTED_AT: '2026-12-05T00:00:00Z',
     ANDALUCIA_FIXTURE_STOP_CONTROLLER: stopController,
     ANDALUCIA_FIXTURE_CANONICAL_ROOT: canonicalRoot,
   },
@@ -130,10 +135,11 @@ try {
   }))
   await writeFile(marker, '-42\n/pglite/data\nfixture\n5432\n')
   await writeFile(join(liveRoot, 'fixture.txt'), 'tracked clean fixture\n')
+  await writeFile(join(liveRoot, '.gitignore'), '.runtime/\n')
   assert.equal((await run('git', ['init'], { cwd: liveRoot })).code, 0)
   assert.equal((await run('git', ['config', 'user.email', 'fixture@andalucia.invalid'], { cwd: liveRoot })).code, 0)
   assert.equal((await run('git', ['config', 'user.name', 'Andalucia Fixture'], { cwd: liveRoot })).code, 0)
-  assert.equal((await run('git', ['add', 'fixture.txt'], { cwd: liveRoot })).code, 0)
+  assert.equal((await run('git', ['add', '.'], { cwd: liveRoot })).code, 0)
   const commit = await run('git', ['commit', '-m', 'Disposable runtime fixture'], { cwd: liveRoot })
   assert.equal(commit.code, 0, commit.stderr)
   const sourceSha = (await run('git', ['rev-parse', 'HEAD'], { cwd: liveRoot })).stdout.trim()
