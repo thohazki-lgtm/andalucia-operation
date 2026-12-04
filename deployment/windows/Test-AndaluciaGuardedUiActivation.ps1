@@ -31,6 +31,7 @@ try {
     $tsxCommand = Join-Path $projectRoot 'node_modules\.bin\tsx.cmd'
     $schemaActivationControl = Join-Path $sourceRoot 'server\runtime-schema-activation-control.ts'
     $listenerEvidenceModule = Join-Path $sourceRoot 'deployment\windows\AndaluciaRuntimeListenerEvidence.psm1'
+    $runtimeReliabilityModule = Join-Path $sourceRoot 'deployment\windows\AndaluciaRuntimeReliability.psm1'
 
     $gitRoot = (& git -C $sourceRoot rev-parse --show-toplevel 2>$null).Trim()
     if (-not $gitRoot -or [IO.Path]::GetFullPath($gitRoot) -ne $sourceRoot) { Stop-Readiness 'SOURCE_NOT_AUTHORITATIVE' $sourceRoot }
@@ -69,6 +70,7 @@ try {
 
     $health = $null
     $evidence = $null
+    $frontendIdentityState = 'NOT_REQUIRED'
     $schemaMigrationActivation = $false
     $stoppedMainActivation = $false
     if ($stoppedRuntimeMode) {
@@ -144,6 +146,14 @@ try {
             if (-not $listenerProcess -or ([string]$listenerProcess.CommandLine -notlike "*$isolatedRuntimeRoot*" -and [string]$listenerProcess.CommandLine -notlike "*$sourceRoot*")) { Stop-Readiness 'RUNTIME_OWNER_MISMATCH' "port=$($listener.LocalPort) pid=$($listener.OwningProcess)" }
         }
         if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) { Stop-Readiness 'ACTIVE_RUNTIME_MARKER_MISSING' $markerPath }
+        if (-not (Test-Path -LiteralPath $runtimeReliabilityModule -PathType Leaf)) { Stop-Readiness 'RUNTIME_RELIABILITY_MODULE_MISSING' $runtimeReliabilityModule }
+        Import-Module $runtimeReliabilityModule -Force
+        try {
+            $frontendIdentity = Resolve-AndaluciaFrontendRuntimeIdentity -CanonicalProjectRoot $projectRoot -ExpectedSourceRoot $isolatedRuntimeRoot -ExpectedSourceSha $runtimeSha
+            $frontendIdentityState = [string]$frontendIdentity.State
+        } catch {
+            Stop-Readiness 'FRONTEND_RUNTIME_IDENTITY_NOT_RECONCILABLE' $_.Exception.Message
+        }
     }
 
     $backupMetadataFiles = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot '.backups') -Filter 'backup-metadata.json' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
@@ -184,6 +194,7 @@ try {
         database = if ($stoppedRuntimeMode) { [string]$evidence.databaseStatus } else { [string]$health.database.status }
         canonicalStoreId = [string]$identity.storeId
         runtimeTaskState = [string]$runtimeTask.State
+        frontendIdentityState = $frontendIdentityState
         backupId = [string]$latestBackup.backupId
         backupAgeHours = [Math]::Round($backupAgeHours, 2)
         restoreStatus = [string]$latestRestore.status

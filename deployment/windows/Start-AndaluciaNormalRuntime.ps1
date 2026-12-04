@@ -70,8 +70,23 @@ function Start-AndaluciaApprovedComponent {
   $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
   if ($Component -eq 'Frontend') {
     if (-not (Test-Path -LiteralPath $viteCommand -PathType Leaf)) { throw 'NORMAL_START_FRONTEND_DEPENDENCY_MISSING' }
-    $env:CI = 'true'
-    Start-Process -FilePath $viteCommand -ArgumentList @('--host','127.0.0.1','--port','5173','--strictPort',$sourceRoot) -WorkingDirectory $sourceRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtimeLogRoot "normal-frontend-$stamp.log") -RedirectStandardError (Join-Path $runtimeLogRoot "normal-frontend-$stamp.err.log") | Out-Null
+    $savedFrontendEnvironment = @{}
+    foreach ($name in @('ANDALUCIA_CANONICAL_PROJECT_ROOT','ANDALUCIA_ACTIVE_SOURCE_SHA','CI')) {
+      $savedFrontendEnvironment[$name] = [Environment]::GetEnvironmentVariable($name,'Process')
+    }
+    try {
+      # Vite's reviewed identity writer uses these bindings to publish the
+      # protected frontend identity into the canonical runtime directory.
+      $env:ANDALUCIA_CANONICAL_PROJECT_ROOT = $projectRoot
+      $env:ANDALUCIA_ACTIVE_SOURCE_SHA = [string]$ApprovedSource.Sha
+      $env:CI = 'true'
+      Start-Process -FilePath $viteCommand -ArgumentList @('--host','127.0.0.1','--port','5173','--strictPort',$sourceRoot) -WorkingDirectory $sourceRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtimeLogRoot "normal-frontend-$stamp.log") -RedirectStandardError (Join-Path $runtimeLogRoot "normal-frontend-$stamp.err.log") | Out-Null
+    } finally {
+      foreach ($name in $savedFrontendEnvironment.Keys) {
+        if ($null -eq $savedFrontendEnvironment[$name]) { [Environment]::SetEnvironmentVariable($name,$null,'Process') }
+        else { [Environment]::SetEnvironmentVariable($name,[string]$savedFrontendEnvironment[$name],'Process') }
+      }
+    }
     return
   }
 
