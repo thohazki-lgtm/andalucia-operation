@@ -1,10 +1,46 @@
 import { useEffect, useState } from 'react'
 import { staffAccessApi } from './api'
-import type { EmployeeAccessSnapshot } from './domain'
+import { CORE_DUTY_CODES, LEAVE_CLASSIFICATION_LABELS, type ConfigOption, type EmployeeAccessSnapshot, type StaffLeaveRecord } from './domain'
 import { serviceDate } from './service-date'
 
 const money = (value: string) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value || 0))
 const title = (value: string) => value.replaceAll('_', ' ')
+const displayDate = (value: string) => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Indian/Maldives' }).format(new Date(`${value}T00:00:00Z`))
+const entitlementDays = (record: StaffLeaveRecord) => record.leaveType === 'publicHoliday' ? record.holidays : record.leaveType === 'off' ? record.offDays : record.leaveDays
+
+export function EmployeeLeavePlannerSubmodule({ section, snapshot, dutyOptions }: { section: 'history' | 'entitlement-policies' | 'employee-entitlements' | 'public-holidays'; snapshot: EmployeeAccessSnapshot | null; dutyOptions: ConfigOption[] }) {
+  if (!snapshot) return <section className="panel inline-state"><p>Loading employee-safe leave information…</p></section>
+  const balance = snapshot.leave.balance
+  const self = snapshot.self
+  const readOnlyHeading = (eyebrow: string, heading: string) => <div className="panel-title workforce-section-title"><div><p className="eyebrow">{eyebrow}</p><h3>{heading}</h3></div><span className="employee-readonly-pill">READ ONLY</span></div>
+  if (section === 'history') return <section className="employee-safe-page employee-leave-submodule">
+    <article className="panel leave-history-heading-card">{readOnlyHeading('MY LEAVE HISTORY', 'Confirmed and booked leave')}</article>
+    <SafeCollection eyebrow="BOOKED / FUTURE PLANNING" title="My leave plans" empty="No booked leave in the current year." items={snapshot.leave.booked.map(item => ({ key: item.id, heading: `${displayDate(item.startDate)} – ${displayDate(item.endDate)}`, detail: `${item.bookedDays} calendar day${item.bookedDays === 1 ? '' : 's'} · ${title(item.planningState)}` }))} />
+    <SafeCollection eyebrow="CONFIRMED DUTY ROSTER HISTORY" title="My recorded leave" empty="No confirmed leave in the current year." items={snapshot.leave.history.map(item => ({ key: item.id, heading: `${displayDate(item.fromDate)} – ${displayDate(item.toDate)}`, detail: `${entitlementDays(item)} entitlement day${entitlementDays(item) === 1 ? '' : 's'} · ${LEAVE_CLASSIFICATION_LABELS[item.leaveType]}` }))} />
+  </section>
+  if (section === 'employee-entitlements') {
+    const serviceYear = balance.annualLeave.serviceYear
+    const lines = [
+      { label: 'Available Annual Leave', value: serviceYear?.knownAvailableLeave ?? balance.annualLeave.entitlement },
+      { label: 'Confirmed AL Used', value: serviceYear?.used ?? balance.annualLeave.used },
+      { label: 'Booked / Future', value: serviceYear?.bookedFuture ?? snapshot.leave.booked.reduce((total, item) => total + item.plannedAnnualLeaveDays, 0) },
+      { label: 'Available After Booked', value: serviceYear?.availableAfterBooked ?? balance.annualLeave.remaining },
+      { label: 'Public Holiday Remaining', value: balance.publicHoliday.remaining },
+      { label: 'Weekly OFF Required', value: balance.weeklyOff.required }
+    ]
+    return <article className="panel workforce-foundation-panel staff-entitlements-panel employee-leave-submodule">{readOnlyHeading('MY BALANCES', 'Employee Entitlements')}<div className="employee-safe-grid">{lines.map(item => <article key={item.label}><span>{item.label}</span><strong>{item.value ?? '—'} days</strong></article>)}</div><footer className="staff-module-info"><p>{self.name} · {self.number}</p><p>Confirmed usage comes only from Duty Roster. Management controls policy and entitlement changes.</p></footer></article>
+  }
+  if (section === 'entitlement-policies') {
+    const effective = new Map<string, number | null>(balance.additionalLeave.map(item => [item.classification, item.entitlement]))
+    effective.set('annualLeave', balance.annualLeave.entitlement)
+    effective.set('publicHoliday', balance.publicHoliday.entitlement)
+    effective.set('off', balance.weeklyOff.required)
+    return <article className="panel workforce-foundation-panel entitlement-policies-panel employee-leave-submodule">{readOnlyHeading('MY EFFECTIVE RULES', 'Entitlement Policies')}<div className="entitlement-policy-list">{CORE_DUTY_CODES.map(item => <article key={item.code} className="entitlement-policy-row"><div className="policy-card-header"><span className="policy-code" style={{ borderColor: item.color, color: item.color }}>{item.code}</span><div className="policy-identity"><strong>{item.label}</strong><small>{LEAVE_CLASSIFICATION_LABELS[item.classification]}</small></div><span className="policy-source">View only</span></div><div className="policy-card-detail"><div className="policy-allowance"><span>My effective allowance</span><div><b>{effective.get(item.classification) ?? 'Unconfigured'}</b><small>{item.classification === 'off' ? 'days per week' : 'days per year'}</small></div></div></div></article>)}</div><p className="configuration-source-note policy-information-note"><b>Read only:</b> These are the effective values visible to your linked staff profile. Only authorized management can change policy defaults or individual entitlements.</p></article>
+  }
+  const publicHolidayRecords = snapshot.leave.history.filter(item => item.leaveType === 'publicHoliday')
+  const phOption = dutyOptions.find(item => item.metadata?.dutyClassification === 'publicHoliday')
+  return <article className="panel workforce-foundation-panel public-holidays-panel employee-leave-submodule">{readOnlyHeading('MY CONFIRMED CALENDAR', 'Public Holiday Calendar')}<div className="holiday-command"><div className="holiday-active-summary"><span>My annual PH entitlement</span><strong>{balance.publicHoliday.entitlement}</strong><small>{balance.publicHoliday.remaining} remaining · Duty Roster confirmed usage</small></div></div>{publicHolidayRecords.length ? <div className="holiday-records" aria-label="My confirmed public holiday dates">{publicHolidayRecords.flatMap(record => record.entries).map(day => <article className="holiday-record" key={day.date}><div className="holiday-record-name"><b>{day.dutyLabel}</b></div><div className="holiday-record-value"><time dateTime={day.date}>{displayDate(day.date)}</time></div><div className="holiday-record-status"><span className="badge blue" style={phOption ? { borderColor: phOption.color } : undefined}>Confirmed</span></div></article>)}</div> : <p className="workforce-empty">No Public Holiday dates are confirmed on your Duty Roster for the current year.</p>}<p className="configuration-source-note"><b>Read only:</b> The annual company calendar and individual PH entitlement are managed separately by authorized management.</p></article>
+}
 
 export function EmployeeSafeModule({ page }: { page: string }) {
   const [snapshot, setSnapshot] = useState<EmployeeAccessSnapshot | null>(null)
