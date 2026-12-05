@@ -210,7 +210,7 @@ export interface TrainingStaffEvidence {
   staffId: string; staffName: string; staffNumber: string; designation: string
   membershipHistoryId: string | null; rosterEntryId: string | null; dutyCode: string | null; dutyLabel: string | null
   eligibilityState: TrainingEligibilityState; recommendedEligibility: TrainingEligibilityState
-  participationState: TrainingParticipationState; creditedMinutes: number; evidenceNote: string
+  participationState: TrainingParticipationState; creditedMinutes: number; evidenceNote: string; selectedForSession?: boolean
 }
 export interface TrainingCompletionEvidence {
   id: string; revisionNumber: number; outcome: 'awaiting_confirmation' | 'completed' | 'cancelled' | 'requires_review'
@@ -253,6 +253,10 @@ export interface TrainingCustomization {
 export interface TrainingCompletionInput {
   actualDurationMinutes: number
   staff: Array<{ staffId: string; eligibilityState: TrainingEligibilityState; participationState: TrainingParticipationState; evidenceNote?: string }>
+}
+export interface TrainingParticipantUpdateInput {
+  correctionReason?: string
+  staff: Array<{ staffId: string; selectedForSession?: boolean; eligibilityState: TrainingEligibilityState; participationState: TrainingParticipationState; evidenceNote?: string }>
 }
   export interface StaffTrainingHistory {
     trainingId: string; title: string; date: string; category: string
