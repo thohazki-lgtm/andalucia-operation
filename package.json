@@ -172,6 +172,7 @@
     "test:training-spreadsheet-api-security": "tsx server/training-spreadsheet-api-security.test.ts",
     "test:training-r2-migration": "tsx server/training-r2-migration.test.ts",
     "test:training-r2-service": "tsx server/training-r2-service.test.ts",
+    "test:training-participant-editing-security": "tsx server/training-participant-editing-security.test.ts",
     "test:training-monthly-reconciliation": "tsx server/training-monthly-report-reconciliation.test.ts",
     "test:training-r2-browser": "tsx server/training-r2-browser.test.ts",
     "test:training-customization": "tsx server/training-customization-r1.test.ts",

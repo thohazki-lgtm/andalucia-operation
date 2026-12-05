@@ -128,6 +128,7 @@ export const trainingApi = {
   performance: (month: string) => request<TrainingPerformance>(`/api/training/performance?month=${encodeURIComponent(month)}`),
   detail: (id: string) => request<TrainingSessionDetail>(`/api/training/${encodeURIComponent(id)}/r2-detail`),
   confirm: (id: string, input: TrainingCompletionInput) => request<TrainingSessionDetail>(`/api/training/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: JSON.stringify(input) }),
+  updateParticipants: (id: string, input: import('./domain').TrainingParticipantUpdateInput) => request<TrainingSessionDetail>(`/api/training/${encodeURIComponent(id)}/participants`, { method: 'PUT', body: JSON.stringify(input) }),
   create: (training: TrainingSession) => request<TrainingSession>('/api/training', { method: 'POST', body: JSON.stringify(training) }),
   update: (training: TrainingSession) => request<TrainingSession>(`/api/training/${training.id}`, { method: 'PUT', body: JSON.stringify(training) }),
   archive: (id: string) => request<TrainingSession>(`/api/training/${encodeURIComponent(id)}`, { method: 'DELETE' }),
