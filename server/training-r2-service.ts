@@ -56,7 +56,7 @@ export class TrainingR2Service {
       c.label duty_label,c.metadata duty_metadata
       from staff s
       join staff_membership_history mh on mh.staff_id=s.id and mh.outlet_scope_id=$1
-        and mh.membership_dimension='regular_outlet' and mh.review_status='approved'
+        and mh.membership_dimension='regular_outlet' and mh.review_status='approved' and mh.is_current_baseline=true
         and mh.effective_from<=$2 and coalesce(mh.effective_to,$2)>=$2
       left join configuration_options employment on employment.group_key='employment_statuses'
         and employment.value=s.employment_status_key
@@ -229,7 +229,7 @@ export class TrainingR2Service {
     const scheduled = sessions.filter(item => stages.get(item.status) !== 'cancelled').length
     const completed = await completedTrainingAggregate(this.db, start, end)
     const creditedMinutes = completed.creditedMinutes
-    let membership = (await this.db.query<any>(`select distinct s.id,s.full_name,s.staff_number,s.position_key from staff s join staff_membership_history h on h.staff_id=s.id and h.outlet_scope_id=$1 and h.membership_dimension='regular_outlet' and h.review_status='approved' and h.effective_from<=$3 and coalesce(h.effective_to,$3)>=$2 left join configuration_options employment on employment.group_key='employment_statuses' and employment.value=s.employment_status_key where s.join_date<=$3 and (s.resignation_date is null or s.resignation_date>=$2) and coalesce((employment.metadata->>'eligibleForAssignments')::boolean,s.employment_status_key='active')=true order by s.full_name`, [ANDALUCIA_SCOPE_ID, start, end])).rows
+    let membership = (await this.db.query<any>(`select distinct s.id,s.full_name,s.staff_number,s.position_key from staff s join staff_membership_history h on h.staff_id=s.id and h.outlet_scope_id=$1 and h.membership_dimension='regular_outlet' and h.review_status='approved' and h.is_current_baseline=true and h.effective_from<=$3 and coalesce(h.effective_to,$3)>=$2 left join configuration_options employment on employment.group_key='employment_statuses' and employment.value=s.employment_status_key where s.join_date<=$3 and (s.resignation_date is null or s.resignation_date>=$2) and coalesce((employment.metadata->>'eligibleForAssignments')::boolean,s.employment_status_key='active')=true order by s.full_name`, [ANDALUCIA_SCOPE_ID, start, end])).rows
     if (!membership.length) membership = (await this.db.query<any>(`select s.id,s.full_name,s.staff_number,s.position_key from staff s left join configuration_options employment on employment.group_key='employment_statuses' and employment.value=s.employment_status_key where s.join_date<=$2 and (s.resignation_date is null or s.resignation_date>=$1) and coalesce((employment.metadata->>'eligibleForAssignments')::boolean,s.employment_status_key='active')=true order by s.full_name`, [start, end])).rows
     const evidence = (await this.db.query<any>(`select e.staff_id,count(*) filter(where e.participation_state='participated')::int attended,coalesce(sum(e.credited_minutes),0)::int credited from training_session_staff_evidence e join training_completed_session_metrics m on m.completion_evidence_id=e.completion_evidence_id and m.outcome='completed' where m.training_date between $1 and $2 group by e.staff_id`, [start, end])).rows
     const evidenceByStaff = new Map(evidence.map((row: any) => [row.staff_id, row]))
