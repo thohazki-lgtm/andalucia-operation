@@ -148,8 +148,42 @@ try {
   const multipleSessionPerformance = await service.performance('2026-09')
   const multipleSessionCoverage = multipleSessionPerformance.staffCoverage.find(item => item.staffId === participatingStaffId)
   assert.deepEqual({ sessions: multipleSessionCoverage?.sessionsAttended, creditedMinutes: multipleSessionCoverage?.creditedMinutes }, { sessions: multipleSessionHistory.length, creditedMinutes: multipleSessionHistory.reduce((total, item) => total + item.creditedMinutes, 0) })
+  const supersededReviewId = randomUUID()
+  const currentReviewId = randomUUID()
+  const draftReviewId = randomUUID()
+  await db.query(`insert into staff_membership_baseline_reviews(id,outlet_scope_id,baseline_month,status,revision_number,review_type,is_current_revision,is_authoritative,approved_at,approved_by,created_by,updated_by)
+    values($1,$2,'2026-12','superseded',1,'initial',false,false,now(),'Synthetic Test','Synthetic Test','Synthetic Test'),
+          ($3,$2,'2026-12','approved',2,'correction',true,true,now(),'Synthetic Test','Synthetic Test','Synthetic Test'),
+          ($4,$2,'2026-12','correction_in_review',3,'correction',false,false,null,null,'Synthetic Test','Synthetic Test')`, [supersededReviewId, ANDALUCIA_SCOPE_ID, currentReviewId, draftReviewId])
+  const decemberCurrentStaffIds: string[] = []
+  const decemberSupersededStaffIds: string[] = []
+  for (let index = 6; index <= 13; index += 1) {
+    const staffId = randomUUID()
+    await db.query("insert into staff(id,staff_number,full_name,position_key,employment_status_key,join_date) values($1,$2,$3,'waiter','active','2026-12-01')", [staffId, `TS${index}`, `Training Service ${index}`])
+    if (index <= 11) decemberCurrentStaffIds.push(staffId)
+    else decemberSupersededStaffIds.push(staffId)
+  }
+  for (const [index, staffId] of decemberCurrentStaffIds.entries()) {
+    if (index === 0) {
+      await db.query("insert into staff_membership_history(id,staff_id,outlet_scope_id,membership_dimension,effective_from,effective_to,source,reason,review_status,reviewed_at,reviewed_by,baseline_revision_id,is_current_baseline,created_by,updated_by) values($1,$2,$3,'regular_outlet','2026-12-01','2026-12-15','baseline_manager_review','Current December fixture','approved',now(),'Synthetic Test',$4,true,'Synthetic Test','Synthetic Test'),($5,$2,$3,'regular_outlet','2026-12-16','2026-12-31','baseline_manager_review','Current December fixture','approved',now(),'Synthetic Test',$4,true,'Synthetic Test','Synthetic Test')", [randomUUID(), staffId, ANDALUCIA_SCOPE_ID, currentReviewId, randomUUID()])
+    } else {
+      await db.query("insert into staff_membership_history(id,staff_id,outlet_scope_id,membership_dimension,effective_from,effective_to,source,reason,review_status,reviewed_at,reviewed_by,baseline_revision_id,is_current_baseline,created_by,updated_by) values($1,$2,$3,'regular_outlet','2026-12-01','2026-12-31','baseline_manager_review','Current December fixture','approved',now(),'Synthetic Test',$4,true,'Synthetic Test','Synthetic Test')", [randomUUID(), staffId, ANDALUCIA_SCOPE_ID, currentReviewId])
+    }
+  }
+  for (const staffId of decemberSupersededStaffIds) await db.query("insert into staff_membership_history(id,staff_id,outlet_scope_id,membership_dimension,effective_from,effective_to,source,reason,review_status,reviewed_at,reviewed_by,baseline_revision_id,is_current_baseline,created_by,updated_by) values($1,$2,$3,'regular_outlet','2026-12-01','2026-12-31','baseline_manager_review','Superseded December fixture','approved',now(),'Synthetic Test',$4,false,'Synthetic Test','Synthetic Test')", [randomUUID(), staffId, ANDALUCIA_SCOPE_ID, supersededReviewId])
+  const decemberSessionId = randomUUID()
+  await repository.save({ id: decemberSessionId, title: 'R2 current December membership', category, date: '2026-12-10', time: '17:00', startTime: '17:00', endTime: '17:30', trainer: 'Isolated Manager', location: 'Andalucía', status: planned, notes: '', active: true, attendees: [], source: 'manual' }, 'Isolated R2 Test')
+  const decemberDetail = await service.detail(decemberSessionId)
+  const decemberPerformance = await service.performance('2026-12')
+  assert.equal((await db.query<any>("select count(*)::int count from staff where employment_status_key='active' and join_date<='2026-12-31'")).rows[0].count, 12)
+  assert.equal(decemberDetail.staff.length, 10)
+  assert.equal(decemberPerformance.eligibleHeadcount, 10)
+  assert.equal(decemberPerformance.staffCoverage.length, 10)
+  assert.equal(new Set(decemberPerformance.staffCoverage.map(item => item.staffId)).size, 10)
+  assert.equal(decemberSupersededStaffIds.some(staffId => decemberDetail.staff.some(item => item.staffId === staffId)), false)
+  assert.equal(decemberSupersededStaffIds.some(staffId => decemberPerformance.staffCoverage.some(item => item.staffId === staffId)), false)
   await db.close()
-  console.log(JSON.stringify({ status: 'PASS', isolated: true, staffCandidates: initial.staff.length, inactiveStaffExcluded: true, offExcluded: 1, annualLeaveExcluded: 1, managerReviewResolved: 1, participantCreditCapMinutes: completed.completion?.creditedMinutesPerParticipant, creditedMinutes: completed.completion?.creditedMinutes, performanceHours: performance.trainingHours, hoursPerHead: performance.hoursPerHead, staffCovered: performance.staffCovered, unconfirmedCredit: 0, cancelledCredit: 0, authenticatedCompletionActor: completionIdentity.confirmed_by_name_snapshot, auditActions: audit }, null, 2))
+  console.log(JSON.stringify({ status: 'PASS', isolated: true, staffCandidates: initial.staff.length, inactiveStaffExcluded: true, offExcluded: 1, annualLeaveExcluded: 1, managerReviewResolved: 1, participantCreditCapMinutes: completed.completion?.creditedMinutesPerParticipant, creditedMinutes: completed.completion?.creditedMinutes, performanceHours: performance.trainingHours, hoursPerHead: performance.hoursPerHead, staffCovered: performance.staffCovered, decemberActiveStaff: 12, decemberCurrentApprovedMembers: decemberPerformance.eligibleHeadcount, decemberSupersededMembersExcluded: decemberSupersededStaffIds.length, decemberDuplicateIdentityCountedOnce: true, unconfirmedCredit: 0, cancelledCredit: 0, authenticatedCompletionActor: completionIdentity.confirmed_by_name_snapshot, auditActions: audit }, null, 2))
 } finally {
   await fixture.cleanup()
 }
