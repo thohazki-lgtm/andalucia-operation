@@ -235,26 +235,33 @@ const stoppedMainSuccessorFixture = async () => {
 // identify itself without a circular merge hash or a broad future-source allowlist.
 {
   const transitions = reviewedStoppedMainSourceSuccessor.transitions
-  assert.deepEqual(transitions.map(value => value.pullRequest), [138, 139])
+  assert.deepEqual(transitions.map(value => value.pullRequest), [165, 166, 167])
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions[0].targetSha), 'reviewed-transition')
   assert.equal(assertReviewedStoppedMainSourceSuccessor(resolve('.'), reviewedStoppedMainSourceSuccessor.recoverySha, transitions.at(-1).targetSha), 'reviewed-successor')
   assert.deepEqual(transitions.at(-1), {
-    previousSha: '72d55cbc7b3871f12fe7b30b9eee673ae708038f',
-    targetSha: '589ff2f624ec8ec6c4f8ec3461058dc1a0ef04a0',
-    reviewedHeadSha: '3161bc74b81e1b0f5f56500711b90a0a9d7322bc',
-    pullRequest: 139,
-    changedFiles: ['server/runtime-schema-activation-control.ts', 'server/schema-028-activation-control.test.ts', 'server/staff-management-employee-parity.test.ts', 'src/App.tsx', 'src/styles.css'],
+    previousSha: '696e1c6f3f686bf93600cd5ad8b28589b36086d7',
+    targetSha: '89d3700b0df36ebb7eb9e3d5e429753fb8a752bd',
+    reviewedHeadSha: '5da0084f51b0535a3ca42cb8f1170aeb9efdd4b0',
+    pullRequest: 167,
+    changedFiles: ['deployment/windows/Invoke-AndaluciaDb3StaleMarkerRecovery.ps1', 'server/database-stale-marker-recovery-security.test.mjs', 'server/database-stale-marker-recovery.ts', 'server/db3-native-invocation-security.test.mjs'],
   })
   assert.deepEqual(transitions.at(-2), {
-    previousSha: 'f742b0b9d919733b8cd0acb23c5d50cf0575e1e6',
-    targetSha: '72d55cbc7b3871f12fe7b30b9eee673ae708038f',
-    reviewedHeadSha: '72fba827323b1ef6712247a18f3f17fe56313754',
-    pullRequest: 138,
-    changedFiles: ['server/staff-management-employee-parity.test.ts', 'src/App.tsx', 'src/styles.css'],
+    previousSha: '221e00e9769b5703f57a67a99ca6a9bb03fa74b6',
+    targetSha: '696e1c6f3f686bf93600cd5ad8b28589b36086d7',
+    reviewedHeadSha: '83e0e039c12bf0f6d1822591f08608e6b197264a',
+    pullRequest: 166,
+    changedFiles: ['server/training-r2-service.test.ts', 'server/training-r2-service.ts'],
+  })
+  assert.deepEqual(transitions[0], {
+    previousSha: '292fd7e8b5cb7cb6a00356fe5af7a30e74632937',
+    targetSha: '221e00e9769b5703f57a67a99ca6a9bb03fa74b6',
+    reviewedHeadSha: '59568ba861400885d726699430296c21cc305e41',
+    pullRequest: 165,
+    changedFiles: ['package.json', 'server/index.ts', 'server/training-participant-editing-security.test.ts', 'server/training-r2-service.test.ts', 'server/training-r2-service.ts', 'src/api.ts', 'src/domain.ts', 'src/styles.css', 'src/training-r2.tsx'],
   })
   assert.deepEqual(reviewedStoppedMainSourceSuccessor.registration, {
-    previousSha: '589ff2f624ec8ec6c4f8ec3461058dc1a0ef04a0',
-    evidencePath: 'deployment/approvals/stopped-main-successor-pr139.json',
+    previousSha: '89d3700b0df36ebb7eb9e3d5e429753fb8a752bd',
+    evidencePath: 'deployment/approvals/stopped-main-successor-training-final.json',
     implementationChangedFiles: ['server/requested-backup-activation-control.ts', 'server/requested-backup-activation-security.test.mjs'],
   })
   assert.equal([...transitions.flatMap(value => value.changedFiles), reviewedStoppedMainSourceSuccessor.registration.evidencePath].some(path => /(^|\/)(\.data|migrations?|backups?)(\/|$)/i.test(path)), false)
