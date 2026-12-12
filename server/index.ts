@@ -261,8 +261,8 @@ const server = createServer(async (request, response) => {
       return send(response, 200, payload, { 'Cache-Control': 'no-store' })
     }
     if (request.method === 'GET' && url.pathname === '/api/staff') { await authorizedStaffContext(request); return send(response, 200, await repository.list(), { 'Cache-Control': 'no-store' }) }
-    if (request.method === 'GET' && url.pathname === '/api/training') { await authorizedTrainingContext(request); return send(response, 200, await trainingR2.list(), { 'Cache-Control': 'no-store' }) }
-    if (request.method === 'GET' && url.pathname === '/api/training/performance') { await authorizedTrainingContext(request); return send(response, 200, await trainingR2.performance(url.searchParams.get('month') || serviceDate().slice(0, 7)), { 'Cache-Control': 'no-store' }) }
+    if (request.method === 'GET' && url.pathname === '/api/training') { await authorizedTrainingReadContext(request); return send(response, 200, await trainingR2.list(), { 'Cache-Control': 'no-store' }) }
+    if (request.method === 'GET' && url.pathname === '/api/training/performance') { await authorizedTrainingReadContext(request); return send(response, 200, await trainingR2.performance(url.searchParams.get('month') || serviceDate().slice(0, 7)), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'GET' && url.pathname === '/api/training/sharepoint/status') { await authorizedTrainingContext(request); return send(response, 200, trainingSharePoint.diagnostic(), { 'Cache-Control': 'no-store' }) }
     if (request.method === 'POST' && url.pathname === '/api/training/import-preview') {
       assertTrustedOrigin(request); await authorizedTrainingContext(request)
@@ -665,6 +665,20 @@ async function authorizedTrainingContext(request: import('node:http').IncomingMe
   const outlet = await outletMembership.findOutletByKey('andalucia')
   if (!outlet?.active) throw new Error('The Andalucía Training outlet is unavailable.')
   await authorization.requireOutletPermission(principal, 'manage_training', outlet.id)
+  return { principal, outlet }
+}
+
+async function authorizedTrainingReadContext(request: import('node:http').IncomingMessage) {
+  const principal = await requireAuthenticatedUser(request, auth)
+  const outlet = await outletMembership.findOutletByKey('andalucia')
+  if (!outlet?.active) throw new Error('The Andalucía Training outlet is unavailable.')
+  if (principal.permissionKeys.includes('manage_training')) {
+    await authorization.requireOutletPermission(principal, 'manage_training', outlet.id)
+    return { principal, outlet }
+  }
+  if (!principal.staffId) throw new AuthorizationError('FORBIDDEN', 'This account is not linked to a Staff profile.')
+  await authorization.requireOutletPermission(principal, 'view_staff_training', outlet.id)
+  await authorization.requireOutletPermission(principal, 'view_staff_directory', outlet.id)
   return { principal, outlet }
 }
 
