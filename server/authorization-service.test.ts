@@ -66,7 +66,11 @@ try {
   assert(employeePrincipal.permissionKeys.includes('view_staff_dashboard'))
   assert(employeePrincipal.permissionKeys.includes('book_own_future_leave'))
   assert(employeePrincipal.permissionKeys.includes('view_own_earnings'))
+  for (const permission of ['manage_training', 'manage_bookings', 'manage_guest_occasions', 'manage_chargeables', 'manage_bill_tips', 'manage_incentives', 'manage_maintenance', 'manage_reports'] as const) assert(employeePrincipal.permissionKeys.includes(permission), `Staff parity requires ${permission}.`)
   assert(!employeePrincipal.permissionKeys.includes('manage_staff'))
+  assert(!employeePrincipal.permissionKeys.includes('manage_platform'))
+  assert(!employeePrincipal.permissionKeys.includes('manage_users'))
+  assert(!employeePrincipal.permissionKeys.includes('manage_roles_permissions'))
   await requireOwnWorkforcePermission(authorization, employeePrincipal, 'view_own_roster', andaluciaId, staffId)
   await assert.rejects(() => requireOwnWorkforcePermission(authorization, employeePrincipal, 'view_own_roster', andaluciaId, otherStaffId), (error: unknown) => error instanceof AuthorizationError && error.code === 'FORBIDDEN')
   await assert.rejects(() => authorization.requireOutletPermission(employeePrincipal, 'manage_duty_roster', andaluciaId), (error: unknown) => error instanceof AuthorizationError && error.code === 'INSUFFICIENT_PERMISSION')
@@ -82,5 +86,5 @@ try {
   const events = await db.query<any>("select event_type,user_id,actor_user_id,details from auth_security_events where event_type in ('role_assigned','owner_promoted','outlet_scope_assigned','authorization_denied')")
   assert(events.rows.some(row => row.event_type === 'owner_promoted' && row.user_id === owner.userId && row.actor_user_id === owner.userId))
   assert(events.rows.some(row => row.event_type === 'authorization_denied'))
-  console.log(JSON.stringify({ rolesSeeded: 5, permissionsSeeded: 38, employeeSelfServiceUnassignedByDefault: true, employeeOwnStaffAllowed: true, crossEmployeeDenied: true, employeeRosterManagementDenied: true, ownerPromotionIdempotent: true, ownerGlobalWithoutOutletRows: true, outletManagerAndaluciaAllowed: true, manipulatedOutletDenied: true, viewerMutationDenied: true, operationalApprovalDenied: true, lastOwnerRemovalBlocked: true, trustedClaims: true, authorizationAudit: true, isolatedBaselineWorkflow: true }, null, 2))
+  console.log(JSON.stringify({ rolesSeeded: 5, permissionsSeeded: 38, employeeOperationalParityPermissions: true, employeePlatformAdministrationDenied: true, employeeOwnStaffAllowed: true, crossEmployeeDenied: true, employeeRosterManagementDenied: true, ownerPromotionIdempotent: true, ownerGlobalWithoutOutletRows: true, outletManagerAndaluciaAllowed: true, manipulatedOutletDenied: true, viewerMutationDenied: true, operationalApprovalDenied: true, lastOwnerRemovalBlocked: true, trustedClaims: true, authorizationAudit: true, isolatedBaselineWorkflow: true }, null, 2))
 } finally { await db.close(); await rm(folder, { recursive: true, force: true }) }
