@@ -23,4 +23,22 @@ assert.match(source, /url\.pathname === '\/api\/bookings\/summary'\) \{ await au
 assert.match(source, /url\.pathname === '\/api\/reports'\) \{ await authorizedReportsContext\(request\)/)
 assert.match(source, /url\.pathname === '\/api\/reports\/manager-summary'\) \{ assertTrustedOrigin\(request\); const context = await authorizedReportsContext\(request\)/)
 assert.match(source, /const permissions: AuthorizationPermissionKey\[\] = \['view_staff_dashboard',[\s\S]*?'view_staff_reports'\]/)
+assert.match(source, /function assertManagerConfigurationAccess\([^)]*\)[\s\S]*?principal\.isOwner[\s\S]*?roleKeys\.includes\('outlet_manager'\)[\s\S]*?Customization Center configuration is restricted to managers\./)
+for (const routeFragment of [
+  "url.pathname === '/api/config/training/categories/reorder'",
+  "url.pathname === '/api/config/training/categories/order'",
+  'trainingCategoryMatch',
+  "url.pathname === '/api/config/training/defaults'",
+  'trainingWorkflowMatch',
+  'bookingConfigMatch',
+  "url.pathname === '/api/config/bookings/walk-in-fields/reset'",
+  'chargeableConfigMatch',
+  'wineCatalogMatch',
+  'occasionConfigMatch',
+  'maintenanceConfigMatch'
+]) {
+  const routeLine = source.split(/\r?\n/).find(line => line.includes('if (request.method') && line.includes(routeFragment))
+  assert(routeLine, `Expected configuration route ${routeFragment}.`)
+  assert(routeLine.includes('assertManagerConfigurationAccess(context.principal)'), `${routeFragment} must remain manager-only.`)
+}
 console.log('Staff access API security guards passed.')

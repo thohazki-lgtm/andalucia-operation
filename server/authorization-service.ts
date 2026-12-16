@@ -95,7 +95,7 @@ const initialRolePermissions: Record<Exclude<AuthorizationRoleKey, 'owner'>, Aut
   outlet_manager: ['manage_staff', 'manage_staff_membership', 'manage_staff_membership_baseline', 'approve_staff_membership_baseline', 'manage_duty_roster', 'manage_timesheets', 'manage_training', 'manage_bookings', 'manage_guest_occasions', 'manage_chargeables', 'manage_maintenance', 'view_reports', 'manage_reports'],
   operational_user: ['manage_training', 'manage_bookings', 'manage_guest_occasions', 'manage_chargeables', 'manage_maintenance'],
   viewer: ['view_reports'],
-  employee_self_service: ['view_own_roster', 'view_own_timesheet', 'edit_own_timesheet', 'confirm_own_timesheet_days', 'submit_own_timesheet_month', 'view_staff_dashboard', 'view_staff_directory', 'view_own_leave', 'book_own_future_leave', 'view_staff_training', 'view_service_bookings', 'view_guest_occasions', 'view_own_earnings', 'view_maintenance', 'view_staff_reports']
+  employee_self_service: ['view_own_roster', 'view_own_timesheet', 'edit_own_timesheet', 'confirm_own_timesheet_days', 'submit_own_timesheet_month', 'view_staff_dashboard', 'view_staff_directory', 'view_own_leave', 'book_own_future_leave', 'view_staff_training', 'view_service_bookings', 'view_guest_occasions', 'view_own_earnings', 'view_maintenance', 'view_staff_reports', 'manage_training', 'manage_bookings', 'manage_guest_occasions', 'manage_chargeables', 'manage_bill_tips', 'manage_incentives', 'manage_maintenance', 'manage_reports']
 }
 
 export class AuthorizationError extends Error {
