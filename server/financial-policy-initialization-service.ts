@@ -41,6 +41,17 @@ const stableJson = (value: unknown) => JSON.stringify(value, (_key, item) => ite
 
 const actorContext = (actor: AuditActor, outletScopeId: string) => ({ actorUserId: actor.userId, actorDisplayName: actor.displayName, outletScopeId })
 
+export const financialPolicyReadiness = (
+  baseline: { revision_number: number | string; member_count: number | string } | null | undefined,
+  protectedSnapshot: { rosterCount: number; chargeableCount: number }
+) => Boolean(
+  baseline
+  && Number(baseline.revision_number) === 1
+  && Number(baseline.member_count) > 0
+  && protectedSnapshot.rosterCount > 0
+  && protectedSnapshot.chargeableCount > 0
+)
+
 export class FinancialPolicyInitializationService {
   constructor(private readonly db: PGlite) {}
 
@@ -138,7 +149,7 @@ export class FinancialPolicyInitializationService {
       }
 
       const baseline = (await transaction.query<any>("select id,revision_number,(select count(*)::int from staff_membership_history h where h.baseline_revision_id=r.id and h.review_status='approved' and h.is_current_baseline=true) member_count from staff_membership_baseline_reviews r where r.outlet_scope_id=$1 and r.baseline_month='2026-09' and r.status='approved' and r.is_authoritative=true order by revision_number desc limit 1", [outletScopeId])).rows[0]
-      const readiness = Boolean(baseline && Number(baseline.revision_number) === 1 && Number(baseline.member_count) === 12 && protectedAfter.rosterCount > 0 && protectedAfter.chargeableCount > 0)
+      const readiness = financialPolicyReadiness(baseline, protectedAfter)
       return { outlet, dutyInventory: dutyInventory.map(({ metadata: _metadata, ...item }) => item), dutyCodesUpdated, rateCreated, rateId, rulesCreated, tiersCreated, effectiveDate: FINANCIAL_POLICY_EFFECTIVE_DATE, baseline: baseline ? { revisionNumber: Number(baseline.revision_number), memberCount: Number(baseline.member_count) } : null, protected: protectedAfter, readiness, wineSpiritsLiveSource: 'ACTIVE' }
     })
   }
