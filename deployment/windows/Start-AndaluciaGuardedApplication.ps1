@@ -2,7 +2,8 @@
 param(
   [string]$SourceRoot,
   [string]$CanonicalProjectRoot,
-  [string]$RecoveryAuthorizationId
+  [string]$RecoveryAuthorizationId,
+  [switch]$ValidateProductionConfigurationOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,6 +27,30 @@ $concurrentlyCommand = Join-Path $projectRoot 'node_modules\.bin\concurrently.cm
 $recoveryBootstrap = Join-Path $runtimeSourceRoot 'server\recovery-runtime-bootstrap.mjs'
 $schemaActivationControl = Join-Path $runtimeSourceRoot 'server\runtime-schema-activation-control.ts'
 $processIsolationModule = Join-Path $runtimeSourceRoot 'deployment\windows\AndaluciaRuntimeProcessIsolation.psm1'
+$productionConfigurationModule = Join-Path $runtimeSourceRoot 'deployment\windows\AndaluciaProductionRuntimeConfiguration.psm1'
+$productionConfigurationPath = Join-Path $runtimeSourceRoot 'deployment\windows\andalucia-production-runtime.json'
+
+function Initialize-ProductionConfiguration {
+  if (-not (Test-Path -LiteralPath $productionConfigurationModule -PathType Leaf)) { throw "ANDALUCIA_PRODUCTION_CONFIGURATION_MODULE_MISSING:$productionConfigurationModule" }
+  Import-Module $productionConfigurationModule -Force
+  return Initialize-AndaluciaProductionRuntimeEnvironment -Path $productionConfigurationPath
+}
+
+if ($ValidateProductionConfigurationOnly) {
+  try {
+    $validatedConfiguration = Initialize-ProductionConfiguration
+    [ordered]@{
+      status = 'PRODUCTION_CONFIGURATION_READY'
+      version = [string]$validatedConfiguration.Version
+      fingerprintSha256 = [string]$validatedConfiguration.FingerprintSha256
+      processEnvironmentVerified = $true
+    } | ConvertTo-Json -Compress
+    exit 0
+  } catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+  }
+}
 
 function Write-StartupLog([string]$State, [string]$Detail) {
   New-Item -ItemType Directory -Path $startupLogRoot -Force | Out-Null
@@ -80,6 +105,7 @@ try {
   $source = Get-ApprovedSourceState
 
   Set-Location -LiteralPath $runtimeSourceRoot
+  $productionConfiguration = Initialize-ProductionConfiguration
   $env:ANDALUCIA_DATA_DIR = $canonicalData
   $env:ANDALUCIA_STORE_ROLE = 'canonical'
   $env:ANDALUCIA_CANONICAL_PROJECT_ROOT = $projectRoot
@@ -117,6 +143,7 @@ try {
   }
   $startedAtUtc = [DateTime]::UtcNow
   Write-StartupLog 'SOURCE_APPROVED' "sha=$($source.Sha);branch=$($source.Branch);mode=$($source.Mode)"
+  Write-StartupLog 'PRODUCTION_CONFIGURATION_APPROVED' "fingerprintSha256=$($productionConfiguration.FingerprintSha256);processEnvironmentVerified=true"
   if ($RecoveryAuthorizationId) {
     foreach ($recoveryDependency in @($tsxCommand, $viteCommand, $concurrentlyCommand, $recoveryBootstrap)) {
       if (-not (Test-Path -LiteralPath $recoveryDependency -PathType Leaf)) { throw "ANDALUCIA_RECOVERY_RUNTIME_DEPENDENCY_MISSING:$recoveryDependency" }

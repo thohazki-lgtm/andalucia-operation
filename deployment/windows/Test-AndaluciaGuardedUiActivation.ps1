@@ -32,6 +32,7 @@ try {
     $schemaActivationControl = Join-Path $sourceRoot 'server\runtime-schema-activation-control.ts'
     $listenerEvidenceModule = Join-Path $sourceRoot 'deployment\windows\AndaluciaRuntimeListenerEvidence.psm1'
     $runtimeReliabilityModule = Join-Path $sourceRoot 'deployment\windows\AndaluciaRuntimeReliability.psm1'
+    $guardedStartupScript = Join-Path $sourceRoot 'deployment\windows\Start-AndaluciaGuardedApplication.ps1'
 
     $gitRoot = (& git -C $sourceRoot rev-parse --show-toplevel 2>$null).Trim()
     if (-not $gitRoot -or [IO.Path]::GetFullPath($gitRoot) -ne $sourceRoot) { Stop-Readiness 'SOURCE_NOT_AUTHORITATIVE' $sourceRoot }
@@ -52,6 +53,12 @@ try {
     if (-not $ExpectedSha) { $ExpectedSha = if ($branch -eq 'main') { $originSha } else { $headSha } }
     $expectedFullSha = (& git -C $sourceRoot rev-parse $ExpectedSha 2>$null).Trim()
     if (-not $headSha -or $headSha -ne $expectedFullSha -or ($branch -eq 'main' -and $headSha -ne $originSha)) { Stop-Readiness 'SOURCE_SHA_MISMATCH' "head=$headSha origin=$originSha expected=$expectedFullSha" }
+
+    if (-not (Test-Path -LiteralPath $guardedStartupScript -PathType Leaf)) { Stop-Readiness 'GUARDED_STARTUP_SCRIPT_MISSING' $guardedStartupScript }
+    $productionConfigurationOutput = @(& powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $guardedStartupScript -SourceRoot $sourceRoot -CanonicalProjectRoot $projectRoot -ValidateProductionConfigurationOnly 2>&1)
+    if ($LASTEXITCODE -ne 0) { Stop-Readiness 'PRODUCTION_CONFIGURATION_INVALID' ($productionConfigurationOutput -join [Environment]::NewLine) }
+    try { $productionConfiguration = ($productionConfigurationOutput -join [Environment]::NewLine) | ConvertFrom-Json } catch { Stop-Readiness 'PRODUCTION_CONFIGURATION_VALIDATION_OUTPUT_INVALID' $_.Exception.Message }
+    if ([string]$productionConfiguration.status -ne 'PRODUCTION_CONFIGURATION_READY' -or -not [bool]$productionConfiguration.processEnvironmentVerified -or [string]$productionConfiguration.fingerprintSha256 -notmatch '^[0-9a-f]{64}$') { Stop-Readiness 'PRODUCTION_CONFIGURATION_VALIDATION_FAILED' ($productionConfiguration | ConvertTo-Json -Compress) }
 
     $targetSchema = '027'
     if ($branch -eq 'main') {
@@ -198,6 +205,9 @@ try {
         backupId = [string]$latestBackup.backupId
         backupAgeHours = [Math]::Round($backupAgeHours, 2)
         restoreStatus = [string]$latestRestore.status
+        productionConfigurationStatus = [string]$productionConfiguration.status
+        productionConfigurationFingerprintSha256 = [string]$productionConfiguration.fingerprintSha256
+        productionEnvironmentPropagationVerified = [bool]$productionConfiguration.processEnvironmentVerified
         changedFiles = $changedFiles
         reviewedNonUiFiles = $reviewedNonUiFiles
         reviewedNonUiAuthorizationUsed = [bool]$AllowReviewedNonUiPaths
