@@ -319,10 +319,28 @@ export function parseSessionToken(request: IncomingMessage) {
 export function sessionCookie(token: string, production = process.env.NODE_ENV === 'production') { return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_SECONDS}${production ? '; Secure' : ''}` }
 export function clearSessionCookie(production = process.env.NODE_ENV === 'production') { return `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${production ? '; Secure' : ''}` }
 
+const loopbackAddress = (value: string | undefined) => value === '127.0.0.1' || value === '::1' || value === '::ffff:127.0.0.1'
+const configuredOrigins = (environment: NodeJS.ProcessEnv) => (environment.APP_ORIGIN || '').split(',').map(value => value.trim()).filter(Boolean)
+
+/**
+ * Production cookies stay Secure by default. The only exception supports the
+ * existing HTTP development UI when it is explicitly listed in APP_ORIGIN,
+ * the backend peer is loopback, and the reviewed loopback proxy mode is on.
+ */
+export function secureSessionCookieForRequest(request: IncomingMessage, environment: NodeJS.ProcessEnv = process.env) {
+  if (environment.NODE_ENV !== 'production') return false
+  if (environment.ANDALUCIA_TRUST_LOOPBACK_PROXY !== 'true' || !loopbackAddress(request.socket.remoteAddress)) return true
+  const forwardedProto = String(request.headers['x-forwarded-proto'] || '').trim().toLowerCase()
+  if (forwardedProto === 'https') return true
+  const origin = typeof request.headers.origin === 'string' ? request.headers.origin : ''
+  const localOrigin = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin) && configuredOrigins(environment).includes(origin)
+  return !localOrigin
+}
+
 export function assertTrustedOrigin(request: IncomingMessage) {
   const origin = request.headers.origin
   if (!origin) return
-  const configured = (process.env.APP_ORIGIN || '').split(',').map(value => value.trim()).filter(Boolean)
+  const configured = configuredOrigins(process.env)
   if (configured.includes(origin)) return
   if (process.env.NODE_ENV !== 'production' && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return
   throw new AuthError('UNTRUSTED_ORIGIN', 401, 'Request origin is not allowed.')
