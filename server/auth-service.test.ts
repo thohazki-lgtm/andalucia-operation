@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
-import { AuthError, AuthService, clearSessionCookie, LoginAttemptLimiter, parseSessionToken, requireAuthenticatedUser, sessionCookie, verifyPassword } from './auth-service.js'
+import { AuthError, AuthService, clearSessionCookie, LoginAttemptLimiter, parseSessionToken, requireAuthenticatedUser, secureSessionCookieForRequest, sessionCookie, verifyPassword } from './auth-service.js'
 
 const folder = await mkdtemp(join(tmpdir(), 'andalucia-auth-'))
 const db = new PGlite(join(folder, 'postgres'))
@@ -66,6 +66,20 @@ try {
   assert.doesNotMatch(sessionCookie(signedIn.token, false), /; Secure/)
   assert.match(sessionCookie(signedIn.token, true), /; Secure$/)
   assert.match(clearSessionCookie(true), /Max-Age=0; Secure$/)
+
+  const cookieRequest = (origin: string, forwardedProto?: string) => ({
+    headers: { origin, ...(forwardedProto ? { 'x-forwarded-proto': forwardedProto } : {}) },
+    socket: { remoteAddress: '127.0.0.1' }
+  }) as any
+  const productionEnvironment = {
+    NODE_ENV: 'production',
+    ANDALUCIA_TRUST_LOOPBACK_PROXY: 'true',
+    APP_ORIGIN: 'https://app.andaluciaops.com,http://127.0.0.1:5173'
+  } as NodeJS.ProcessEnv
+  assert.equal(secureSessionCookieForRequest(cookieRequest('https://app.andaluciaops.com', 'https'), productionEnvironment), true)
+  assert.equal(secureSessionCookieForRequest(cookieRequest('http://127.0.0.1:5173', 'http'), productionEnvironment), false)
+  assert.equal(secureSessionCookieForRequest(cookieRequest('http://attacker.example', 'http'), productionEnvironment), true)
+  assert.equal(secureSessionCookieForRequest({ headers: {}, socket: { remoteAddress: '198.51.100.8' } } as any, productionEnvironment), true)
 
   await db.query("update auth_sessions set created_at='2020-01-01T00:00:00Z',expires_at='2020-01-01T01:00:00Z' where id=$1", [signedIn.sessionId])
   assert.equal(await auth.principalForToken(signedIn.token), null)
