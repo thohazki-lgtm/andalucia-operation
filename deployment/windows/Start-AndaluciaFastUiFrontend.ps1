@@ -14,6 +14,8 @@ $sessionPath = Join-Path $canonicalRoot '.runtime\fast-ui-development.json'
 if (-not (Test-Path -LiteralPath $modulePath -PathType Leaf)) { throw 'ANDALUCIA_FAST_UI_CONTROL_MODULE_MISSING' }
 Import-Module $modulePath -Force
 
+$sessionLock = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot $canonicalRoot
+try {
 $source = Resolve-AndaluciaFastUiDevelopmentSource -EditableSourceRoot $EditableSourceRoot -ApprovedSourceRoot $approvedRoot -CanonicalProjectRoot $canonicalRoot
 Assert-AndaluciaFastUiShutdownGuard -CanonicalProjectRoot $canonicalRoot -ExpectedSha $source.ApprovedSha
 $backendBefore = Get-AndaluciaFastUiBackendState -ExpectedSha $source.ApprovedSha
@@ -79,4 +81,7 @@ try {
     }
   } catch { }
   throw
+}
+} finally {
+  Exit-AndaluciaFastUiSessionLock -Lock $sessionLock
 }

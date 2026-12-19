@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { access, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { loadConfigFromFile } from 'vite'
@@ -12,11 +12,28 @@ const approved = join(root, 'approved')
 const editable = join(root, 'editable')
 const canonical = join(root, 'canonical')
 const modulePath = resolve('deployment/windows/AndaluciaFastUiDevelopment.psm1')
+const moduleSource = await readFile(modulePath, 'utf8')
 const startSource = await readFile(resolve('deployment/windows/Start-AndaluciaFastUiFrontend.ps1'), 'utf8')
 const restoreSource = await readFile(resolve('deployment/windows/Restore-AndaluciaProtectedFrontend.ps1'), 'utf8')
 const configSource = await readFile(resolve('vite.fast-ui.config.ts'), 'utf8')
 const ps = value => `'${String(value).replaceAll("'", "''")}'`
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const runPowerShellAsync = command => {
+  const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', command], { stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', chunk => { stdout += chunk })
+  child.stderr.on('data', chunk => { stderr += chunk })
+  const completion = new Promise(resolveCompletion => child.on('close', status => resolveCompletion({ status, stdout, stderr })))
+  return { child, completion }
+}
+const waitForPath = async (path, timeoutMs = 5_000) => {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try { await access(path); return } catch { await new Promise(resolveWait => setTimeout(resolveWait, 25)) }
+  }
+  throw new Error(`Timed out waiting for ${path}`)
+}
 
 const resolveSource = (editableRoot = editable) => {
   const command = `Import-Module ${ps(modulePath)} -Force; Resolve-AndaluciaFastUiDevelopmentSource -EditableSourceRoot ${ps(editableRoot)} -ApprovedSourceRoot ${ps(approved)} -CanonicalProjectRoot ${ps(canonical)} | ConvertTo-Json -Depth 5`
@@ -96,6 +113,11 @@ try {
   assert.match(restoreSource, /ANDALUCIA_FAST_UI_SESSION_REPARSE_POINT_REJECTED/)
   assert.match(restoreSource, /FileMode\]::CreateNew/)
   assert.match(restoreSource, /Flush\(\$true\)/)
+  assert.match(moduleSource, /Global\\AndaluciaFastUiSession-/)
+  assert.match(moduleSource, /WaitOne\(\$TimeoutMilliseconds\)/)
+  assert.match(moduleSource, /AbandonedMutexException/)
+  assert.match(startSource, /Enter-AndaluciaFastUiSessionLock[\s\S]*finally[\s\S]*Exit-AndaluciaFastUiSessionLock/)
+  assert.match(restoreSource, /Enter-AndaluciaFastUiSessionLock[\s\S]*finally[\s\S]*Exit-AndaluciaFastUiSessionLock/)
   assert.match(configSource, /ANDALUCIA_FAST_UI_CONFIG_NOT_APPROVED/)
   assert.match(configSource, /FAST_UI_MUTATION_BLOCKED/)
   assert.match(configSource, /Content-Security-Policy/)
@@ -105,6 +127,96 @@ try {
   assert.match(configSource, /transformIndexHtml:[\s\S]*order: 'post'/)
   assert.match(configSource, /fast_ui_development/)
   assert.match(configSource, /await context\.server\.close\(\)/)
+
+  const lockCanonical = join(root, 'lock-canonical')
+  const lockRuntime = join(lockCanonical, '.runtime')
+  const lockMarker = join(lockRuntime, 'fast-ui-development.json')
+  const lockReady = join(lockRuntime, 'retirement-verified.ready')
+  const lockProceed = join(lockRuntime, 'retirement-proceed.ready')
+  await mkdir(lockRuntime, { recursive: true })
+  await writeFile(lockMarker, '{"version":"historical"}')
+  const holder = runPowerShellAsync(`
+Import-Module ${ps(modulePath)} -Force
+$lock = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot ${ps(lockCanonical)} -TimeoutMilliseconds 2000
+try {
+  $expected = [Convert]::ToBase64String([IO.File]::ReadAllBytes(${ps(lockMarker)}))
+  Set-Content -LiteralPath ${ps(lockReady)} -Value 'verified' -Encoding ASCII
+  $deadline = [DateTime]::UtcNow.AddSeconds(5)
+  while (-not (Test-Path -LiteralPath ${ps(lockProceed)}) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 20 }
+  if (-not (Test-Path -LiteralPath ${ps(lockProceed)})) { throw 'FIXTURE_RETIREMENT_TIMEOUT' }
+  if ([Convert]::ToBase64String([IO.File]::ReadAllBytes(${ps(lockMarker)})) -ne $expected) { throw 'FIXTURE_MARKER_CHANGED' }
+  Remove-Item -LiteralPath ${ps(lockMarker)} -Force
+} finally {
+  Exit-AndaluciaFastUiSessionLock -Lock $lock
+}`)
+  const holderStart = await Promise.race([
+    waitForPath(lockReady).then(() => ({ ready: true })).catch(error => ({ error })),
+    holder.completion.then(completion => ({ completion })),
+  ])
+  if (!holderStart.ready) {
+    if (holderStart.error) holder.child.kill()
+    const completion = holderStart.completion ?? await holder.completion
+    assert.fail(`Retirement fixture did not acquire the lock: ${completion.stderr || completion.stdout || holderStart.error}`)
+  }
+
+  const blockedWriter = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', `
+Import-Module ${ps(modulePath)} -Force
+$lock = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot ${ps(lockCanonical)} -TimeoutMilliseconds 250
+try { Set-Content -LiteralPath ${ps(lockMarker)} -Value '{"version":"replacement"}' -Encoding UTF8 }
+finally { Exit-AndaluciaFastUiSessionLock -Lock $lock }
+`], { encoding: 'utf8' })
+  assert.notEqual(blockedWriter.status, 0)
+  assert.match(`${blockedWriter.stderr}\n${blockedWriter.stdout}`, /ANDALUCIA_FAST_UI_SESSION_LOCK_TIMEOUT/)
+  assert.equal(await readFile(lockMarker, 'utf8'), '{"version":"historical"}')
+
+  const blockedRetirement = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', `
+Import-Module ${ps(modulePath)} -Force
+$lock = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot ${ps(lockCanonical)} -TimeoutMilliseconds 250
+try { Remove-Item -LiteralPath ${ps(lockMarker)} -Force }
+finally { Exit-AndaluciaFastUiSessionLock -Lock $lock }
+`], { encoding: 'utf8' })
+  assert.notEqual(blockedRetirement.status, 0)
+  assert.match(`${blockedRetirement.stderr}\n${blockedRetirement.stdout}`, /ANDALUCIA_FAST_UI_SESSION_LOCK_TIMEOUT/)
+  await access(lockMarker)
+
+  await writeFile(lockProceed, 'proceed')
+  const holderResult = await holder.completion
+  assert.equal(holderResult.status, 0, holderResult.stderr || holderResult.stdout)
+  await assert.rejects(access(lockMarker))
+
+  const replacementAfterRetirement = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', `
+Import-Module ${ps(modulePath)} -Force
+$lock = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot ${ps(lockCanonical)} -TimeoutMilliseconds 2000
+try { Set-Content -LiteralPath ${ps(lockMarker)} -Value '{"version":"replacement"}' -NoNewline -Encoding UTF8 }
+finally { Exit-AndaluciaFastUiSessionLock -Lock $lock }
+`], { encoding: 'utf8' })
+  assert.equal(replacementAfterRetirement.status, 0, replacementAfterRetirement.stderr || replacementAfterRetirement.stdout)
+  assert.match(await readFile(lockMarker, 'utf8'), /"version":"replacement"/)
+
+  const abandonedRecovery = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', `
+Import-Module ${ps(modulePath)} -Force
+$initial = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot ${ps(lockCanonical)} -TimeoutMilliseconds 2000
+$name = $initial.Name
+Exit-AndaluciaFastUiSessionLock -Lock $initial
+$seed = [Threading.Mutex]::new($false,$name)
+Add-Type -TypeDefinition @'
+using System.Threading;
+public static class AndaluciaMutexAbandoner {
+  public static void Abandon(string name) {
+    var thread = new Thread(() => { var mutex = Mutex.OpenExisting(name); mutex.WaitOne(); });
+    thread.Start();
+    thread.Join();
+  }
+}
+'@
+try {
+  [AndaluciaMutexAbandoner]::Abandon($name)
+  $recovered = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot ${ps(lockCanonical)} -TimeoutMilliseconds 2000
+  try { if (-not $recovered.Abandoned) { throw 'FIXTURE_ABANDONED_MUTEX_NOT_REPORTED' } }
+  finally { Exit-AndaluciaFastUiSessionLock -Lock $recovered }
+} finally { $seed.Dispose() }
+`], { encoding: 'utf8' })
+  assert.equal(abandonedRecovery.status, 0, abandonedRecovery.stderr || abandonedRecovery.stdout)
 
   const previousFastUiEnvironment = Object.fromEntries([
     'ANDALUCIA_FAST_UI_MODE',
@@ -221,7 +333,9 @@ function Start-AndaluciaFastUiViteProcess {
   [pscustomobject]@{ Process=[pscustomobject]@{ Id=111; HasExited=$false } }
 }
 function Wait-AndaluciaFastUiFrontend {}
-Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Assert-AndaluciaFastUiShutdownGuard,Get-AndaluciaFastUiBackendState,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend
+function Enter-AndaluciaFastUiSessionLock { [pscustomobject]@{ Mutex='fixture' } }
+function Exit-AndaluciaFastUiSessionLock {}
+Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Assert-AndaluciaFastUiShutdownGuard,Get-AndaluciaFastUiBackendState,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend,Enter-AndaluciaFastUiSessionLock,Exit-AndaluciaFastUiSessionLock
 `)
   await writeFile(join(rollbackCanonical, '.runtime', 'approved-runtime-source.json'), JSON.stringify({ version: 'andalucia-approved-runtime-source-v1', approvedSha, sourceRoot: rollbackApproved }))
   const writeRollbackState = async ({
@@ -357,6 +471,26 @@ function global:Get-CimInstance {
   assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_SESSION_CHANGED_DURING_RECONCILIATION/)
   await access(rollbackSession)
 
+  const historyRoot = join(rollbackCanonical, '.runtime', 'fast-ui-session-history')
+  await rm(historyRoot, { recursive: true, force: true })
+  await writeFile(historyRoot, 'not a directory')
+  await writeRollbackState()
+  rollback = runRollback({ stopMustNotRun: true })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_SESSION_HISTORY_ROOT_INVALID/)
+  await access(rollbackSession)
+  await rm(historyRoot, { force: true })
+
+  const invalidAuditPath = join(rollbackCanonical, '.runtime', 'fast-ui-session-history.jsonl')
+  await rm(invalidAuditPath, { recursive: true, force: true })
+  await mkdir(invalidAuditPath)
+  await writeRollbackState()
+  rollback = runRollback({ stopMustNotRun: true })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_SESSION_HISTORY_AUDIT_INVALID/)
+  await access(rollbackSession)
+  await rm(invalidAuditPath, { recursive: true, force: true })
+
   await writeRollbackState()
   rollback = runRollback({ ownerPid: 999, stopMustNotRun: true })
   assert.notEqual(rollback.status, 0)
@@ -389,7 +523,7 @@ function global:Get-CimInstance {
   assert.match(rollback.stdout, /ANDALUCIA_PROTECTED_FRONTEND_RESTORED/)
   await assert.rejects(access(rollbackSession))
 
-  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, reactRefreshNonceApplied: true, unsafeScriptDirectivesAbsent: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, crossVersionSessionReconciliation: true, movedEditableWorktreeIgnoredForHistoricalProof: true, ancestryVerified: true, historicalTreesVerified: true, malformedMarkersRejected: true, recordedFrontendLauncherAndBackendPidsRejected: true, reconciliationAuditDurableAndAppendOnly: true, markerArchivedBeforeRetirement: true, markerMutationRaceRejected: true, backendPidPreserved: true, staleSessionIdempotent: true, validSessionPreserved: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
+  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, reactRefreshNonceApplied: true, unsafeScriptDirectivesAbsent: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, crossVersionSessionReconciliation: true, movedEditableWorktreeIgnoredForHistoricalProof: true, ancestryVerified: true, historicalTreesVerified: true, malformedMarkersRejected: true, recordedFrontendLauncherAndBackendPidsRejected: true, reconciliationAuditDurableAndAppendOnly: true, markerArchivedBeforeRetirement: true, markerMutationRaceRejected: true, sessionLockMutualExclusion: true, concurrentWriterBlocked: true, simultaneousRetirementBlocked: true, postRetirementReplacementPreserved: true, abandonedSessionLockRecovered: true, archiveFailurePreservesMarker: true, auditFailurePreservesMarker: true, backendPidPreserved: true, staleSessionIdempotent: true, validSessionPreserved: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
 } finally {
   await rm(root, { recursive: true, force: true })
 }

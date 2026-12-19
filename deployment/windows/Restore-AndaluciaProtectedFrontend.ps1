@@ -245,6 +245,8 @@ function Complete-AndaluciaFastUiSessionReconciliation {
   if (Test-Path -LiteralPath $sessionPath) { throw 'ANDALUCIA_FAST_UI_SESSION_RETIREMENT_FAILED' }
 }
 
+$sessionLock = Enter-AndaluciaFastUiSessionLock -CanonicalProjectRoot $canonicalRoot
+try {
 $currentSource = Resolve-AndaluciaFastUiApprovedSource
 
 if (-not (Test-Path -LiteralPath $sessionPath -PathType Leaf)) {
@@ -302,4 +304,7 @@ try {
   Write-Output 'ANDALUCIA_PROTECTED_FRONTEND_RESTORED'
 } catch {
   throw
+}
+} finally {
+  Exit-AndaluciaFastUiSessionLock -Lock $sessionLock
 }
