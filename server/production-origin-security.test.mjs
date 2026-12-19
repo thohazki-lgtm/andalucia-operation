@@ -90,6 +90,21 @@ try {
     forwardedProto: 'https',
     forwardedFor: '198.51.100.24'
   })
+
+  const localApi = await requestOrigin('/api/auth/login', {
+    host: `127.0.0.1:${originPort}`,
+    origin: 'http://127.0.0.1:8080',
+    'x-forwarded-host': 'attacker.example',
+    'x-forwarded-proto': 'https'
+  })
+  assert.equal(localApi.status, 200)
+  assert.deepEqual(JSON.parse(localApi.text), {
+    url: '/api/auth/login',
+    origin: 'http://127.0.0.1:8080',
+    forwardedHost: '127.0.0.1',
+    forwardedProto: 'http',
+    forwardedFor: '127.0.0.1'
+  })
 } finally {
   child.kill('SIGTERM')
   backend.close()

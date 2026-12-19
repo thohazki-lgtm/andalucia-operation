@@ -38,7 +38,7 @@ try {
   const validResult = JSON.parse(valid.stdout.trim())
   const expectedEnvironment = {
     nodeEnvironment: 'production',
-    appOrigin: 'https://app.andaluciaops.com,http://127.0.0.1:5173,http://localhost:5173',
+    appOrigin: 'https://app.andaluciaops.com,http://127.0.0.1:8080,http://127.0.0.1:5173,http://localhost:5173',
     trustLoopbackProxy: 'true'
   }
   assert.deepEqual({ nodeEnvironment: validResult.nodeEnvironment, appOrigin: validResult.appOrigin, trustLoopbackProxy: validResult.trustLoopbackProxy }, expectedEnvironment)
@@ -84,9 +84,11 @@ try {
     import assert from 'node:assert/strict'
     import { assertTrustedOrigin } from './server/auth-service.ts'
     process.env.NODE_ENV = 'production'
-    process.env.APP_ORIGIN = 'https://app.andaluciaops.com,http://127.0.0.1:5173,http://localhost:5173'
+    process.env.APP_ORIGIN = 'https://app.andaluciaops.com,http://127.0.0.1:8080,http://127.0.0.1:5173,http://localhost:5173'
     assert.doesNotThrow(() => assertTrustedOrigin({ headers: { origin: 'https://app.andaluciaops.com' } }))
+    assert.doesNotThrow(() => assertTrustedOrigin({ headers: { origin: 'http://127.0.0.1:8080' } }))
     assert.doesNotThrow(() => assertTrustedOrigin({ headers: { origin: 'http://127.0.0.1:5173' } }))
+    assert.throws(() => assertTrustedOrigin({ headers: { origin: 'http://localhost:8080' } }), error => error?.code === 'UNTRUSTED_ORIGIN')
     assert.throws(() => assertTrustedOrigin({ headers: { origin: 'https://attacker.example' } }), error => error?.code === 'UNTRUSTED_ORIGIN')
   `], { cwd: root, encoding: 'utf8' })
   assert.equal(trustedOriginProbe.status, 0, `${trustedOriginProbe.stdout}\n${trustedOriginProbe.stderr}`)

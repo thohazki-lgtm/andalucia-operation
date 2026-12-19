@@ -23,14 +23,14 @@ Use exact origins, never a wildcard:
 
 ```text
 NODE_ENV=production
-APP_ORIGIN=https://app.andaluciaops.com,http://127.0.0.1:5173,http://localhost:5173
+APP_ORIGIN=https://app.andaluciaops.com,http://127.0.0.1:8080,http://127.0.0.1:5173,http://localhost:5173
 ANDALUCIA_TRUST_LOOPBACK_PROXY=true
 ```
 
 The proxy marks only the approved public host as forwarded HTTPS. Production
 cookies are Secure, HttpOnly and SameSite=Strict. The explicitly configured
-loopback development origin keeps local HTTP login available. Origin headers
-are preserved for the backend CSRF allowlist.
+loopback production-review and development origins keep local HTTP login
+available. Origin headers are preserved for the backend CSRF allowlist.
 
 ## Named tunnel gate
 
