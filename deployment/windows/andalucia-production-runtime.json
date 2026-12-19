@@ -1,0 +1,10 @@
+{
+  "version": "andalucia-production-runtime-v1",
+  "nodeEnvironment": "production",
+  "appOrigins": [
+    "https://app.andaluciaops.com",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173"
+  ],
+  "trustLoopbackProxy": true
+}
