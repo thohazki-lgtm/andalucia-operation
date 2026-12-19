@@ -74,10 +74,12 @@ try {
   const productionEnvironment = {
     NODE_ENV: 'production',
     ANDALUCIA_TRUST_LOOPBACK_PROXY: 'true',
-    APP_ORIGIN: 'https://app.andaluciaops.com,http://127.0.0.1:5173'
+    APP_ORIGIN: 'https://app.andaluciaops.com,http://127.0.0.1:8080,http://127.0.0.1:5173'
   } as NodeJS.ProcessEnv
   assert.equal(secureSessionCookieForRequest(cookieRequest('https://app.andaluciaops.com', 'https'), productionEnvironment), true)
+  assert.equal(secureSessionCookieForRequest(cookieRequest('http://127.0.0.1:8080', 'http'), productionEnvironment), false)
   assert.equal(secureSessionCookieForRequest(cookieRequest('http://127.0.0.1:5173', 'http'), productionEnvironment), false)
+  assert.equal(secureSessionCookieForRequest(cookieRequest('http://localhost:8080', 'http'), productionEnvironment), true)
   assert.equal(secureSessionCookieForRequest(cookieRequest('http://attacker.example', 'http'), productionEnvironment), true)
   assert.equal(secureSessionCookieForRequest({ headers: {}, socket: { remoteAddress: '198.51.100.8' } } as any, productionEnvironment), true)
 
