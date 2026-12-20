@@ -141,6 +141,72 @@ function Assert-AndaluciaFastUiHistoricalBinding {
   if ($editableTree -ne $oldTree) { throw 'ANDALUCIA_FAST_UI_SESSION_EDITABLE_TREE_MISMATCH' }
 }
 
+function Assert-AndaluciaFastUiActiveEditableState {
+  param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)]$CurrentSource)
+  $editableRoot = [IO.Path]::GetFullPath([string]$Session.editableSourceRoot).TrimEnd('\')
+  $currentHead = (Invoke-AndaluciaFastUiReadOnlyGit -RepositoryRoot $editableRoot -Arguments @('rev-parse','HEAD') -FailureCode 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_HEAD_INVALID' | Select-Object -Last 1)
+  if ($currentHead -notmatch '^[0-9a-f]{40}$') { throw 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_HEAD_INVALID' }
+  [void](Invoke-AndaluciaFastUiReadOnlyGit -RepositoryRoot $editableRoot -Arguments @('merge-base','--is-ancestor',[string]$Session.editableHeadSha,$currentHead) -FailureCode 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_HEAD_NOT_DESCENDANT')
+
+  $changedPaths = @()
+  $changedPaths += Invoke-AndaluciaFastUiReadOnlyGit -RepositoryRoot $editableRoot -Arguments @('diff','--name-only',"$([string]$Session.editableHeadSha)..$currentHead") -FailureCode 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_DIFF_INVALID'
+  $changedPaths += Invoke-AndaluciaFastUiReadOnlyGit -RepositoryRoot $editableRoot -Arguments @('diff','--name-only','HEAD') -FailureCode 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_DIFF_INVALID'
+  $changedPaths += Invoke-AndaluciaFastUiReadOnlyGit -RepositoryRoot $editableRoot -Arguments @('diff','--cached','--name-only','HEAD') -FailureCode 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_DIFF_INVALID'
+  $changedPaths += Invoke-AndaluciaFastUiReadOnlyGit -RepositoryRoot $editableRoot -Arguments @('ls-files','--others','--exclude-standard') -FailureCode 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_DIFF_INVALID'
+  $changedPaths = @($changedPaths | ForEach-Object { ([string]$_).Replace('\','/').TrimStart('/') } | Where-Object { $_ } | Sort-Object -Unique)
+  $rejected = @($changedPaths | Where-Object { -not (Test-AndaluciaFastUiAllowedPath -RelativePath $_) })
+  if ($rejected.Count -gt 0) { throw "ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_PROTECTED_PATH_CHANGED:$($rejected -join ',')" }
+  foreach ($relativePath in $changedPaths) {
+    $candidate = [IO.Path]::GetFullPath((Join-Path $editableRoot $relativePath))
+    if (-not $candidate.StartsWith("$editableRoot\",[StringComparison]::OrdinalIgnoreCase)) { throw 'ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_PATH_TRAVERSAL_REJECTED' }
+    if (Test-Path -LiteralPath $candidate) {
+      $item = Get-Item -LiteralPath $candidate -Force
+      if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_REPARSE_POINT_REJECTED:$relativePath" }
+    }
+  }
+  return [pscustomobject]@{ HeadSha=$currentHead; ChangedPaths=$changedPaths }
+}
+
+function Assert-AndaluciaFastUiActiveFrontendIdentity {
+  param([Parameter(Mandatory)]$Session)
+  $identityPath = Join-Path $canonicalRoot '.runtime\frontend-runtime-identity.json'
+  if (-not (Test-Path -LiteralPath $identityPath -PathType Leaf)) { throw 'ANDALUCIA_FAST_UI_FRONTEND_IDENTITY_MISSING' }
+  try { $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json } catch { throw 'ANDALUCIA_FAST_UI_FRONTEND_IDENTITY_INVALID' }
+  $editableRoot = [IO.Path]::GetFullPath([string]$Session.editableSourceRoot).TrimEnd('\')
+  $approvedSessionRoot = [IO.Path]::GetFullPath([string]$Session.approvedSourceRoot).TrimEnd('\')
+  $listeners = @(Get-NetTCPConnection -State Listen -LocalPort 5173 -ErrorAction Stop | Where-Object { $_.LocalAddress -in @('127.0.0.1','::1') })
+  $owners = @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)
+  if ([string]$identity.version -ne 'andalucia-frontend-runtime-v1' -or
+      [string]$identity.mode -ne 'fast_ui_development' -or
+      $owners.Count -ne 1 -or [int]$owners[0] -ne [int]$Session.frontendPid -or
+      [int]$identity.pid -ne [int]$Session.frontendPid -or
+      [IO.Path]::GetFullPath([string]$identity.sourceRoot).TrimEnd('\') -ne $editableRoot -or
+      [string]$identity.sourceSha -ne [string]$Session.approvedSha -or
+      [string]$identity.baselineTree -ne [string]$Session.baselineTreeSha -or
+      [IO.Path]::GetFullPath([string]$identity.approvedSourceRoot).TrimEnd('\') -ne $approvedSessionRoot -or
+      [IO.Path]::GetFullPath([string]$identity.canonicalProjectRoot).TrimEnd('\') -ne $canonicalRoot.TrimEnd('\') -or
+      [int]$identity.backendPid -ne [int]$Session.backendPid -or [int]$identity.port -ne 5173) {
+    throw 'ANDALUCIA_FAST_UI_ACTIVE_FRONTEND_IDENTITY_MISMATCH'
+  }
+  $process = Get-Process -Id ([int]$Session.frontendPid) -ErrorAction Stop
+  try { $recordedStart = [DateTime]::Parse([string]$identity.startedAt).ToUniversalTime() } catch { throw 'ANDALUCIA_FAST_UI_ACTIVE_FRONTEND_IDENTITY_MISMATCH' }
+  if ([Math]::Abs(($process.StartTime.ToUniversalTime() - $recordedStart).TotalSeconds) -gt 5) { throw 'ANDALUCIA_FAST_UI_ACTIVE_FRONTEND_START_TIME_MISMATCH' }
+  $processRecord = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$Session.frontendPid)" -ErrorAction Stop
+  $parentRecord = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$Session.frontendLauncherPid)" -ErrorAction Stop
+  if (-not $processRecord -or -not $parentRecord -or
+      [int]$processRecord.ParentProcessId -ne [int]$Session.frontendLauncherPid -or
+      [IO.Path]::GetFileName([string]$processRecord.ExecutablePath) -ne 'node.exe' -or
+      [string]$processRecord.CommandLine -notlike '*vite.fast-ui.config.ts*' -or
+      [string]$processRecord.CommandLine -notlike "*$editableRoot*" -or
+      [IO.Path]::GetFileName([string]$parentRecord.ExecutablePath) -ne 'cmd.exe' -or
+      [string]$parentRecord.CommandLine -notlike '*vite.cmd*' -or
+      [string]$parentRecord.CommandLine -notlike '*vite.fast-ui.config.ts*' -or
+      [string]$parentRecord.CommandLine -notlike "*$editableRoot*") {
+    throw 'ANDALUCIA_FAST_UI_ACTIVE_FRONTEND_PROCESS_RELATIONSHIP_MISMATCH'
+  }
+  return [pscustomobject]@{ Identity=$identity; Process=$process; ProcessRecord=$processRecord; ParentRecord=$parentRecord }
+}
+
 function Assert-AndaluciaFastUiRecordedProcessesRetired {
   param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][int]$CurrentBackendPid,[Parameter(Mandatory)][bool]$CrossVersion)
   foreach ($recordedPid in @([int]$Session.frontendPid,[int]$Session.frontendLauncherPid)) {
@@ -282,23 +348,25 @@ if ($currentSourceRoot -eq $currentSource.ApprovedSourceRoot -and [string]$curre
   exit 0
 }
 
-$source = Resolve-AndaluciaFastUiDevelopmentSource -EditableSourceRoot ([string]$session.editableSourceRoot) -ApprovedSourceRoot $approvedRoot -CanonicalProjectRoot $canonicalRoot
-if ([string]$session.version -ne 'andalucia-fast-ui-development-v1' -or [string]$session.approvedSha -ne $source.ApprovedSha -or
-    [string]$session.baselineTreeSha -ne $source.BaselineTreeSha -or [string]$session.editableHeadSha -ne $source.EditableHeadSha) {
-  throw 'ANDALUCIA_FAST_UI_SESSION_BINDING_INVALID'
-}
-Assert-AndaluciaFastUiShutdownGuard -CanonicalProjectRoot $canonicalRoot -ExpectedSha $source.ApprovedSha
-$backendBefore = Get-AndaluciaFastUiBackendState -ExpectedSha $source.ApprovedSha
+$null = Assert-AndaluciaFastUiSessionShape -Session $session -CurrentSource $currentSource
+$null = Assert-AndaluciaFastUiHistoricalBinding -Session $session -CurrentSource $currentSource
+if ([string]$session.approvedSha -ne $currentSource.ApprovedSha) { throw 'ANDALUCIA_FAST_UI_ACTIVE_SESSION_APPROVED_SOURCE_MISMATCH' }
+$null = Assert-AndaluciaFastUiActiveEditableState -Session $session -CurrentSource $currentSource
+$null = Assert-AndaluciaFastUiActiveFrontendIdentity -Session $session
+Assert-AndaluciaFastUiShutdownGuard -CanonicalProjectRoot $canonicalRoot -ExpectedSha $currentSource.ApprovedSha
+$backendBefore = Get-AndaluciaFastUiBackendState -ExpectedSha $currentSource.ApprovedSha
 if ($backendBefore.Pid -ne [int]$session.backendPid) { throw 'ANDALUCIA_FAST_UI_BACKEND_PID_CHANGED' }
+$null = Assert-AndaluciaFastUiActiveFrontendIdentity -Session $session
+if ((Get-AndaluciaFastUiFileSha256 -Path $sessionPath) -ne $sessionMarkerHash) { throw 'ANDALUCIA_FAST_UI_SESSION_CHANGED_DURING_RECONCILIATION' }
 
-Stop-AndaluciaFastUiOwnedFrontend -CanonicalProjectRoot $canonicalRoot -ExpectedSourceRoot $source.EditableSourceRoot -ExpectedSourceSha $source.ApprovedSha
-$protectedRuntime = Start-AndaluciaFastUiViteProcess -WorkingDirectory $source.ApprovedSourceRoot -ApprovedSourceRoot $source.ApprovedSourceRoot -CanonicalProjectRoot $canonicalRoot -ApprovedSha $source.ApprovedSha -BaselineTreeSha $source.BaselineTreeSha -BackendPid $backendBefore.Pid -ProtectedFrontend
+Stop-AndaluciaFastUiOwnedFrontend -CanonicalProjectRoot $canonicalRoot -ExpectedSourceRoot ([string]$session.editableSourceRoot) -ExpectedSourceSha ([string]$session.approvedSha)
+$protectedRuntime = Start-AndaluciaFastUiViteProcess -WorkingDirectory $currentSource.ApprovedSourceRoot -ApprovedSourceRoot $currentSource.ApprovedSourceRoot -CanonicalProjectRoot $canonicalRoot -ApprovedSha $currentSource.ApprovedSha -BaselineTreeSha $currentSource.ApprovedTreeSha -BackendPid $backendBefore.Pid -ProtectedFrontend
 try {
   Wait-AndaluciaFastUiFrontend
-  $backendAfter = Get-AndaluciaFastUiBackendState -ExpectedSha $source.ApprovedSha
+  $backendAfter = Get-AndaluciaFastUiBackendState -ExpectedSha $currentSource.ApprovedSha
   if ($backendAfter.Pid -ne $backendBefore.Pid) { throw 'ANDALUCIA_FAST_UI_BACKEND_PID_CHANGED' }
   if ($protectedRuntime.Process.HasExited) { throw 'ANDALUCIA_FAST_UI_PROTECTED_IDENTITY_MISMATCH' }
-  $protectedIdentity = Assert-AndaluciaProtectedFrontendIdentity -ExpectedSourceRoot $source.ApprovedSourceRoot -ExpectedSourceSha $source.ApprovedSha -ExpectedLauncherPid $protectedRuntime.Process.Id
+  $protectedIdentity = Assert-AndaluciaProtectedFrontendIdentity -ExpectedSourceRoot $currentSource.ApprovedSourceRoot -ExpectedSourceSha $currentSource.ApprovedSha -ExpectedLauncherPid $protectedRuntime.Process.Id
   Assert-AndaluciaFastUiShutdownGuard -CanonicalProjectRoot $canonicalRoot -ExpectedSha $currentSource.ApprovedSha
   Complete-AndaluciaFastUiSessionReconciliation -Session $session -CurrentSource $currentSource -ProtectedFrontendPid ([int]$protectedIdentity.Identity.pid) -BackendPid $backendAfter.Pid -ExpectedMarkerHash $sessionMarkerHash -Reason 'fast_ui_rollback'
   Write-Output 'ANDALUCIA_PROTECTED_FRONTEND_RESTORED'
