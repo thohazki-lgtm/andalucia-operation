@@ -306,9 +306,11 @@ try {
   const approvedSha = git(rollbackApproved, 'rev-parse', 'HEAD')
   const baselineTree = git(rollbackApproved, 'rev-parse', 'HEAD^{tree}')
   git(rollbackApproved, 'worktree', 'add', '-b', 'fixture-rollback-editable', rollbackEditable, approvedSha)
-  await writeFile(join(rollbackEditable, 'editable-state.txt'), 'worktree moved after session\n')
+  await mkdir(join(rollbackEditable, 'src'), { recursive: true })
+  await writeFile(join(rollbackEditable, 'src', 'reports.css'), '.reports-page { min-width: 0; }\n')
   git(rollbackEditable, 'add', '.')
   git(rollbackEditable, 'commit', '-m', 'move editable worktree after session')
+  const allowedMovedEditableSha = git(rollbackEditable, 'rev-parse', 'HEAD')
   await mkdir(join(rollbackApproved, 'deployment', 'windows'), { recursive: true })
   await writeFile(rollbackModule, `
 function Resolve-AndaluciaFastUiDevelopmentSource {
@@ -333,9 +335,10 @@ function Start-AndaluciaFastUiViteProcess {
   [pscustomobject]@{ Process=[pscustomobject]@{ Id=111; HasExited=$false } }
 }
 function Wait-AndaluciaFastUiFrontend {}
+function Test-AndaluciaFastUiAllowedPath { param([string]$RelativePath) return $RelativePath -match '^src/.+\.(css|tsx)$' -and $RelativePath -notmatch '^src/(auth|api|domain|main|permissions?|security)([./-]|$)' }
 function Enter-AndaluciaFastUiSessionLock { [pscustomobject]@{ Mutex='fixture' } }
 function Exit-AndaluciaFastUiSessionLock {}
-Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Assert-AndaluciaFastUiShutdownGuard,Get-AndaluciaFastUiBackendState,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend,Enter-AndaluciaFastUiSessionLock,Exit-AndaluciaFastUiSessionLock
+Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Assert-AndaluciaFastUiShutdownGuard,Get-AndaluciaFastUiBackendState,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend,Test-AndaluciaFastUiAllowedPath,Enter-AndaluciaFastUiSessionLock,Exit-AndaluciaFastUiSessionLock
 `)
   await writeFile(join(rollbackCanonical, '.runtime', 'approved-runtime-source.json'), JSON.stringify({ version: 'andalucia-approved-runtime-source-v1', approvedSha, sourceRoot: rollbackApproved }))
   const writeRollbackState = async ({
@@ -347,17 +350,19 @@ Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Assert-An
     approvedSourceRoot = rollbackApproved,
     editableSourceRoot = rollbackEditable,
     backendPid = 777,
+    frontendPid = 444,
+    frontendLauncherPid = 555,
     port = 5173,
     activatedAt = new Date(Date.now() - 60_000).toISOString(),
     omitField,
     bom = false,
   } = {}) => {
-    const session = { version: 'andalucia-fast-ui-development-v1', activatedAt, approvedSourceRoot, approvedSha: sessionSha, editableSourceRoot, editableHeadSha, baselineTreeSha: sessionTree, backendPid, frontendPid: 444, frontendLauncherPid: 555, port }
+    const session = { version: 'andalucia-fast-ui-development-v1', activatedAt, approvedSourceRoot, approvedSha: sessionSha, editableSourceRoot, editableHeadSha, baselineTreeSha: sessionTree, backendPid, frontendPid, frontendLauncherPid, port }
     if (omitField) delete session[omitField]
     const raw = JSON.stringify(session)
     const fileContent = bom ? `\uFEFF${raw}` : raw
     await writeFile(rollbackSession, fileContent)
-    await writeFile(rollbackIdentity, JSON.stringify({ version: 'andalucia-frontend-runtime-v1', pid: 222, startedAt, sourceRoot, sourceSha: approvedSha, canonicalProjectRoot: rollbackCanonical, port: 5173, ...(mode ? { mode } : {}) }))
+    await writeFile(rollbackIdentity, JSON.stringify({ version: 'andalucia-frontend-runtime-v1', pid: 222, startedAt, sourceRoot, sourceSha: approvedSha, baselineTree: sessionTree, approvedSourceRoot, canonicalProjectRoot: rollbackCanonical, backendPid, port: 5173, ...(mode ? { mode } : {}) }))
     return fileContent
   }
   const runRollback = ({ ownerPid = 222, processStartedAt = startedAt, parentPid = 111, activeRecordedPids = [], stopMustNotRun = false, stopSentinel = false, backendChanges = false, markerChanges = false } = {}) => {
@@ -368,8 +373,8 @@ function global:Get-Process { [pscustomobject]@{ Id=222; StartTime=[DateTime]::P
 function global:Get-CimInstance {
   param([string]$ClassName,[string]$Filter)
   $requestedPid = if ($Filter -match 'ProcessId=(\\d+)') { [int]$Matches[1] } else { 0 }
-  if ($requestedPid -eq 222) { return [pscustomobject]@{ ProcessId=222; ParentProcessId=${parentPid}; ExecutablePath='C:\\Program Files\\nodejs\\node.exe'; CommandLine='node vite ${rollbackApproved}' } }
-  if ($requestedPid -eq 111) { return [pscustomobject]@{ ProcessId=111; ParentProcessId=1; ExecutablePath='C:\\Windows\\System32\\cmd.exe'; CommandLine='vite.cmd --root ${rollbackApproved}' } }
+  if ($requestedPid -eq 222) { return [pscustomobject]@{ ProcessId=222; ParentProcessId=${parentPid}; ExecutablePath='C:\\Program Files\\nodejs\\node.exe'; CommandLine='node vite.fast-ui.config.ts ${rollbackApproved} ${rollbackEditable}' } }
+  if ($requestedPid -eq 111) { return [pscustomobject]@{ ProcessId=111; ParentProcessId=1; ExecutablePath='C:\\Windows\\System32\\cmd.exe'; CommandLine='vite.cmd vite.fast-ui.config.ts --root ${rollbackApproved} ${rollbackEditable}' } }
   if ($requestedPid -in @(${activePidExpression})) { return [pscustomobject]@{ ProcessId=$requestedPid; ParentProcessId=1; ExecutablePath='C:\\Program Files\\nodejs\\node.exe'; CommandLine='reused or old process' } }
   return $null
 }
@@ -509,21 +514,41 @@ function global:Get-CimInstance {
   assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_PROTECTED_PROCESS_RELATIONSHIP_MISMATCH/)
   await access(rollbackSession)
 
+  // An active session whose worktree advanced through a protected path must fail before frontend shutdown.
+  await mkdir(join(rollbackEditable, 'server'), { recursive: true })
+  await writeFile(join(rollbackEditable, 'server', 'index.ts'), 'export const protectedChange = true\n')
+  git(rollbackEditable, 'add', '.')
+  git(rollbackEditable, 'commit', '-m', 'protected active worktree change')
+  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development', sessionSha: approvedSha, sessionTree: baselineTree, editableHeadSha: approvedSha, backendPid: 333, frontendPid: 222, frontendLauncherPid: 111 })
+  rollback = runRollback({ stopMustNotRun: true })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_PROTECTED_PATH_CHANGED:server\/index\.ts/)
+  await access(rollbackSession)
+
+  // A non-descendant active worktree is ambiguous and must also fail before shutdown.
+  git(rollbackEditable, 'checkout', '--detach', divergentSha)
+  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development', sessionSha: approvedSha, sessionTree: baselineTree, editableHeadSha: approvedSha, backendPid: 333, frontendPid: 222, frontendLauncherPid: 111 })
+  rollback = runRollback({ stopMustNotRun: true })
+  assert.notEqual(rollback.status, 0)
+  assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FAST_UI_ACTIVE_EDITABLE_HEAD_NOT_DESCENDANT/)
+  await access(rollbackSession)
+  git(rollbackEditable, 'checkout', '--detach', allowedMovedEditableSha)
+
   // A valid active Fast UI identity must follow normal rollback and cannot be cleared as stale.
-  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development', sessionSha: approvedSha, sessionTree: baselineTree, editableHeadSha: approvedSha, backendPid: 333 })
+  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development', sessionSha: approvedSha, sessionTree: baselineTree, editableHeadSha: approvedSha, backendPid: 333, frontendPid: 222, frontendLauncherPid: 111 })
   rollback = runRollback({ stopSentinel: true })
   assert.notEqual(rollback.status, 0)
   assert.match(`${rollback.stderr}\n${rollback.stdout}`, /ANDALUCIA_FIXTURE_NORMAL_ROLLBACK_REACHED/)
   await access(rollbackSession)
 
   // Normal Fast UI-to-protected rollback remains functional.
-  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development', sessionSha: approvedSha, sessionTree: baselineTree, editableHeadSha: approvedSha, backendPid: 333 })
+  await writeRollbackState({ sourceRoot: rollbackEditable, mode: 'fast_ui_development', sessionSha: approvedSha, sessionTree: baselineTree, editableHeadSha: approvedSha, backendPid: 333, frontendPid: 222, frontendLauncherPid: 111 })
   rollback = runRollback()
   assert.equal(rollback.status, 0, rollback.stderr || rollback.stdout)
   assert.match(rollback.stdout, /ANDALUCIA_PROTECTED_FRONTEND_RESTORED/)
   await assert.rejects(access(rollbackSession))
 
-  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, reactRefreshNonceApplied: true, unsafeScriptDirectivesAbsent: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, crossVersionSessionReconciliation: true, movedEditableWorktreeIgnoredForHistoricalProof: true, ancestryVerified: true, historicalTreesVerified: true, malformedMarkersRejected: true, recordedFrontendLauncherAndBackendPidsRejected: true, reconciliationAuditDurableAndAppendOnly: true, markerArchivedBeforeRetirement: true, markerMutationRaceRejected: true, sessionLockMutualExclusion: true, concurrentWriterBlocked: true, simultaneousRetirementBlocked: true, postRetirementReplacementPreserved: true, abandonedSessionLockRecovered: true, archiveFailurePreservesMarker: true, auditFailurePreservesMarker: true, backendPidPreserved: true, staleSessionIdempotent: true, validSessionPreserved: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
+  console.log(JSON.stringify({ approvedTreeBinding: true, cssAllowed: true, reactComponentAllowed: true, backendRejected: true, authenticationRejected: true, environmentAndPackageRejected: true, isolatedRootRequired: true, immutableConfigRequired: true, mutationProxyBlocked: true, cspApplied: true, reactRefreshNonceApplied: true, unsafeScriptDirectivesAbsent: true, directTerminationAbsent: true, rollbackWrapperChildIdentity: true, crossVersionSessionReconciliation: true, activeAdvancedUiHeadRestoration: true, movedEditableWorktreeIgnoredForHistoricalProof: true, ancestryVerified: true, historicalTreesVerified: true, malformedMarkersRejected: true, recordedFrontendLauncherAndBackendPidsRejected: true, reconciliationAuditDurableAndAppendOnly: true, markerArchivedBeforeRetirement: true, markerMutationRaceRejected: true, sessionLockMutualExclusion: true, concurrentWriterBlocked: true, simultaneousRetirementBlocked: true, postRetirementReplacementPreserved: true, abandonedSessionLockRecovered: true, archiveFailurePreservesMarker: true, auditFailurePreservesMarker: true, backendPidPreserved: true, staleSessionIdempotent: true, validSessionPreserved: true, unrelatedOwnerRejected: true, pidReuseRejected: true, parentRelationshipRejected: true }, null, 2))
 } finally {
   await rm(root, { recursive: true, force: true })
 }
