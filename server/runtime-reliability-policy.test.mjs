@@ -32,6 +32,7 @@ const launcher = await readFile(resolve('deployment/windows/Start-AndaluciaGuard
 const processIsolation = await readFile(resolve('deployment/windows/AndaluciaRuntimeProcessIsolation.psm1'), 'utf8')
 const normalStart = await readFile(resolve('deployment/windows/Start-AndaluciaNormalRuntime.ps1'), 'utf8')
 const api = await readFile(resolve('src/api.ts'), 'utf8')
+const apiClient = await readFile(resolve('src/api-client.ts'), 'utf8')
 assert.doesNotMatch(launcher, /\$concurrentlyCommand -k/)
 assert.match(launcher, /Start-AndaluciaIsolatedRuntimeProcess -Name api/)
 assert.match(launcher, /Start-AndaluciaIsolatedRuntimeProcess -Name client/)
@@ -43,9 +44,15 @@ assert.match(normalStart, /RECOVER_FRONTEND_ONLY/)
 assert.match(normalStart, /RECOVER_BACKEND_ONLY/)
 assert.match(normalStart, /\$env:ANDALUCIA_EXPECTED_CANONICAL_DATA_DIR = \$canonicalData/)
 assert.match(normalStart, /Test-Path -LiteralPath \$markerPath/)
-assert.match(api, /apiConnectionErrorMessage/)
-assert.match(api, /Database recovery is not required unless the protected ownership diagnostic says so/)
-assert.doesNotMatch(api, /throw new Error\(['"]Failed to fetch/)
+assert.match(api, /const request = apiRequest/)
+assert.match(apiClient, /export class ApiError extends Error/)
+assert.match(apiClient, /const RETRYABLE_READ_STATUS = new Set\(\[429, 502, 503, 504\]\)/)
+assert.match(apiClient, /const DEFAULT_READ_TIMEOUT_MS = 15_000/)
+assert.match(apiClient, /const DEFAULT_MAX_READ_RETRIES = 2/)
+assert.match(apiClient, /method === 'GET' \|\| method === 'HEAD'/)
+assert.match(apiClient, /The outcome is unknown; verify the latest record before trying again\./)
+assert.doesNotMatch(apiClient, /Start ANDALUCÍA OPERATION|Database recovery is not required|Failed to fetch/)
+assert.doesNotMatch(api, /apiConnectionErrorMessage|fetchWithConnectionDiagnostic/)
 
 console.log(JSON.stringify({
   healthyNoOp: true,
@@ -57,6 +64,8 @@ console.log(JSON.stringify({
   scheduledTaskRunningCodeRecognized: true,
   backupFailureClassificationPreserved: true,
   frontendBackendLifecycleDecoupled: true,
-  actionableConnectionDiagnostic: true,
+  structuredConnectionDiagnostic: true,
+  boundedIdempotentReadRetryPolicy: true,
+  mutationOutcomeUncertaintyPreserved: true,
   canonicalDatabaseTouched: false,
 }, null, 2))

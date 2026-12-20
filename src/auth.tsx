@@ -1,10 +1,21 @@
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { authApi } from './api'
+import { apiSessionExpiredEvent } from './api-client'
 import { BrandWordmark } from './brand'
 import type { AuthenticatedUser, AuthorizationPermissionKey } from './domain'
 
 type AuthContextValue = { user: AuthenticatedUser; logout: () => Promise<void>; can: (permission: AuthorizationPermissionKey) => boolean; canForOutlet: (permission: AuthorizationPermissionKey, outletScopeId: string) => boolean }
 const AuthContext = createContext<AuthContextValue | null>(null)
+const stableUserId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+
+export type ReauthenticationTransition = { action: 'preserve' | 'replace' | 'reject'; applicationSessionEpoch: number }
+export function resolveReauthenticationTransition(previousUserId: unknown, authenticatedUserId: unknown, applicationSessionEpoch: number): ReauthenticationTransition {
+  const nextEpoch = Number.isSafeInteger(applicationSessionEpoch) && applicationSessionEpoch >= 0 ? applicationSessionEpoch + 1 : 1
+  if (!stableUserId(previousUserId) || !stableUserId(authenticatedUserId)) return { action: 'reject', applicationSessionEpoch: nextEpoch }
+  return previousUserId === authenticatedUserId
+    ? { action: 'preserve', applicationSessionEpoch }
+    : { action: 'replace', applicationSessionEpoch: nextEpoch }
+}
 
 export function useAuth() {
   const context = useContext(AuthContext)
@@ -16,6 +27,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<'loading' | 'setup' | 'login' | 'authenticated'>('loading')
   const [user, setUser] = useState<AuthenticatedUser | null>(null)
   const [error, setError] = useState('')
+  const [sessionExpired, setSessionExpired] = useState(false)
+  const [applicationSessionEpoch, setApplicationSessionEpoch] = useState(0)
   const bootstrap = async () => {
     setState('loading'); setError('')
     try {
@@ -25,16 +38,38 @@ export function AuthGate({ children }: { children: ReactNode }) {
       catch { setUser(null); setState('login') }
     } catch (loadError) { setError(loadError instanceof Error ? loadError.message : 'Authentication service is unavailable.'); setState('login') }
   }
+  useEffect(() => {
+    const expired = () => setSessionExpired(true)
+    window.addEventListener(apiSessionExpiredEvent, expired)
+    return () => window.removeEventListener(apiSessionExpiredEvent, expired)
+  }, [])
   useEffect(() => { void bootstrap() }, [])
-  const login = async (identifier: string, password: string) => { const current = await authApi.login(identifier, password); setUser(current); setState('authenticated') }
-  const logout = async () => { try { await authApi.logout() } finally { setUser(null); setState('login') } }
+  const login = async (identifier: string, password: string) => { const current = await authApi.login(identifier, password); setUser(current); setSessionExpired(false); setState('authenticated') }
+  const reauthenticate = async (identifier: string, password: string) => {
+    const authenticated = await authApi.login(identifier, password)
+    const transition = resolveReauthenticationTransition(user?.userId, authenticated?.userId, applicationSessionEpoch)
+    if (transition.action === 'reject') {
+      try { await authApi.logout() } catch { /* The prior application tree is cleared even if remote logout is unavailable. */ }
+      setApplicationSessionEpoch(transition.applicationSessionEpoch); setUser(null); setSessionExpired(false); setState('login')
+      throw new Error('The authenticated account identity could not be verified. Sign in again from a fresh application session.')
+    }
+    if (transition.action === 'replace') setApplicationSessionEpoch(transition.applicationSessionEpoch)
+    setUser(authenticated); setSessionExpired(false); setState('authenticated')
+  }
+  const logout = async () => { try { await authApi.logout() } finally { setApplicationSessionEpoch(value => value + 1); setUser(null); setSessionExpired(false); setState('login') } }
   if (state === 'loading') return <AuthFrame><div className="auth-loading" role="status">Checking secure session…</div></AuthFrame>
   if (state === 'setup') return <AuthFrame><section className="auth-card setup-required"><p className="eyebrow">FIRST ACCOUNT REQUIRED</p><h1>Secure account setup</h1><p>No platform account has been created. Run the explicit one-time account bootstrap command on the trusted server, then return here.</p><code>npm run auth:bootstrap</code><button className="secondary" onClick={() => void bootstrap()}>Check Again</button></section></AuthFrame>
   if (state === 'login' || !user) return <LoginForm serviceError={error} onLogin={login} />
   if (user.mustChangePassword) return <RequiredPasswordChange user={user} onCompleted={setUser} onLogout={logout} />
   const can = (permission: AuthorizationPermissionKey) => user.permissionKeys.includes(permission)
   const canForOutlet = (permission: AuthorizationPermissionKey, outletScopeId: string) => can(permission) && (user.globalScope || user.allowedOutletScopeIds.includes(outletScopeId))
-  return <AuthContext.Provider value={{ user, logout, can, canForOutlet }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, logout, can, canForOutlet }}><Fragment key={`${user.userId}:${applicationSessionEpoch}`}>{children}</Fragment>{sessionExpired && <SessionReauthentication onLogin={reauthenticate} onLogout={logout} />}</AuthContext.Provider>
+}
+
+function SessionReauthentication({ onLogin, onLogout }: { onLogin: (identifier: string, password: string) => Promise<void>; onLogout: () => Promise<void> }) {
+  const [identifier, setIdentifier] = useState(''); const [password, setPassword] = useState(''); const [error, setError] = useState(''); const [submitting, setSubmitting] = useState(false)
+  const submit = async (event: FormEvent) => { event.preventDefault(); setError(''); setSubmitting(true); try { await onLogin(identifier, password) } catch (loginError) { setError(loginError instanceof Error ? loginError.message : 'Sign in could not be completed.') } finally { setSubmitting(false) } }
+  return <div className="modal-backdrop" role="presentation"><section className="auth-card login-card" role="dialog" aria-modal="true" aria-labelledby="session-expired-title"><p className="eyebrow">SESSION EXPIRED</p><h1 id="session-expired-title">Sign in to continue</h1><p>Your unsaved entries remain on this screen. Sign in again, then verify the latest record before resubmitting any interrupted change.</p><form onSubmit={event => void submit(event)}><label>Username or email<input autoComplete="username" required value={identifier} onChange={event => setIdentifier(event.target.value)} /></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></label>{error && <p className="auth-error" role="alert">{error}</p>}<button className="primary" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign In Again'}</button><button type="button" className="secondary" disabled={submitting} onClick={() => void onLogout()}>Return to Sign In</button></form></section></div>
 }
 
 function RequiredPasswordChange({ user, onCompleted, onLogout }: { user: AuthenticatedUser; onCompleted: (user: AuthenticatedUser) => void; onLogout: () => Promise<void> }) {
