@@ -1,5 +1,47 @@
 Set-StrictMode -Version Latest
 
+function Get-AndaluciaFastUiSessionMutexName {
+  param([Parameter(Mandatory)][string]$CanonicalProjectRoot)
+  $canonical = [IO.Path]::GetFullPath($CanonicalProjectRoot).TrimEnd('\').ToLowerInvariant()
+  $sha256 = [Security.Cryptography.SHA256]::Create()
+  try {
+    $digest = ([BitConverter]::ToString($sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($canonical)))).Replace('-','').ToLowerInvariant()
+  } finally {
+    $sha256.Dispose()
+  }
+  return "Global\AndaluciaFastUiSession-$digest"
+}
+
+function Enter-AndaluciaFastUiSessionLock {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)][string]$CanonicalProjectRoot,
+    [ValidateRange(100,30000)][int]$TimeoutMilliseconds = 5000
+  )
+  $name = Get-AndaluciaFastUiSessionMutexName -CanonicalProjectRoot $CanonicalProjectRoot
+  try { $mutex = [Threading.Mutex]::new($false,$name) } catch { throw 'ANDALUCIA_FAST_UI_SESSION_LOCK_UNAVAILABLE' }
+  $acquired = $false
+  $abandoned = $false
+  try {
+    try { $acquired = $mutex.WaitOne($TimeoutMilliseconds) }
+    catch [Threading.AbandonedMutexException] { $acquired = $true; $abandoned = $true }
+    if (-not $acquired) { throw 'ANDALUCIA_FAST_UI_SESSION_LOCK_TIMEOUT' }
+    return [pscustomobject]@{ Mutex=$mutex; Name=$name; Abandoned=$abandoned }
+  } catch {
+    if (-not $acquired) { $mutex.Dispose() }
+    throw
+  }
+}
+
+function Exit-AndaluciaFastUiSessionLock {
+  [CmdletBinding()]
+  param([Parameter(Mandatory)]$Lock)
+  if ($null -eq $Lock.Mutex) { throw 'ANDALUCIA_FAST_UI_SESSION_LOCK_INVALID' }
+  try { $Lock.Mutex.ReleaseMutex() }
+  catch { throw 'ANDALUCIA_FAST_UI_SESSION_LOCK_RELEASE_FAILED' }
+  finally { $Lock.Mutex.Dispose() }
+}
+
 function Invoke-AndaluciaFastUiGit {
   param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string[]]$Arguments)
   $output = @(& git -C $Root @Arguments 2>$null)
@@ -198,4 +240,4 @@ function Wait-AndaluciaFastUiFrontend {
   throw 'ANDALUCIA_FAST_UI_FRONTEND_HEALTH_TIMEOUT'
 }
 
-Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Get-AndaluciaFastUiBackendState,Assert-AndaluciaFastUiShutdownGuard,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend,Test-AndaluciaFastUiAllowedPath
+Export-ModuleMember -Function Resolve-AndaluciaFastUiDevelopmentSource,Get-AndaluciaFastUiBackendState,Assert-AndaluciaFastUiShutdownGuard,Stop-AndaluciaFastUiOwnedFrontend,Start-AndaluciaFastUiViteProcess,Wait-AndaluciaFastUiFrontend,Test-AndaluciaFastUiAllowedPath,Enter-AndaluciaFastUiSessionLock,Exit-AndaluciaFastUiSessionLock
