@@ -43,9 +43,12 @@ function Invoke-GuardedShutdownSignal([string]$Reason) {
   $started = (Get-Date).ToUniversalTime()
   if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) { Write-WatcherLog 'NO_OWNER' "reason=$Reason"; return }
   New-Item -ItemType Directory -Path $controlRoot -Force | Out-Null
-  $temporary = Join-Path $controlRoot ('.windows-shutdown.signal.{0}.{1}.tmp' -f $PID,(Get-Random -Minimum 100000 -Maximum 999999))
-  Set-Content -LiteralPath $temporary -Value 'ANDALUCIA_WINDOWS_SHUTDOWN' -Encoding UTF8 -NoNewline
-  Move-Item -LiteralPath $temporary -Destination $signalPath -Force
+  # The backend reacts to the fixed control path's presence and immediately
+  # claims it with an atomic rename; it never consumes the file contents.
+  # Write that path directly. Under the restricted LocalService token,
+  # Set-Content is permitted by the reviewed control-directory ACL while the
+  # PowerShell provider can reject Move-Item even for a same-directory rename.
+  Set-Content -LiteralPath $signalPath -Value 'ANDALUCIA_WINDOWS_SHUTDOWN' -Encoding UTF8 -NoNewline
   Write-WatcherLog 'SIGNALLED' "reason=$Reason"
   $deadline = (Get-Date).ToUniversalTime().AddSeconds($TimeoutSeconds)
   do {
