@@ -20,6 +20,7 @@ $runtimeOutputLog = Join-Path $startupLogRoot ("guarded-runtime-{0}.log" -f ([Da
 $nodeRoot = Join-Path $env:ProgramFiles 'nodejs'
 $gitRoot = Join-Path $env:ProgramFiles 'Git\cmd'
 $npmCommand = Join-Path $nodeRoot 'npm.cmd'
+$nodeCommand = Join-Path $nodeRoot 'node.exe'
 $gitCommand = Join-Path $gitRoot 'git.exe'
 $tsxCommand = Join-Path $projectRoot 'node_modules\.bin\tsx.cmd'
 $viteCommand = Join-Path $projectRoot 'node_modules\.bin\vite.cmd'
@@ -29,6 +30,8 @@ $schemaActivationControl = Join-Path $runtimeSourceRoot 'server\runtime-schema-a
 $processIsolationModule = Join-Path $runtimeSourceRoot 'deployment\windows\AndaluciaRuntimeProcessIsolation.psm1'
 $productionConfigurationModule = Join-Path $runtimeSourceRoot 'deployment\windows\AndaluciaProductionRuntimeConfiguration.psm1'
 $productionConfigurationPath = Join-Path $runtimeSourceRoot 'deployment\windows\andalucia-production-runtime.json'
+$productionOriginEntry = Join-Path $runtimeSourceRoot 'deployment\windows\andalucia-production-origin.mjs'
+$productionDistIndex = Join-Path $runtimeSourceRoot 'dist\index.html'
 
 function Initialize-ProductionConfiguration {
   if (-not (Test-Path -LiteralPath $productionConfigurationModule -PathType Leaf)) { throw "ANDALUCIA_PRODUCTION_CONFIGURATION_MODULE_MISSING:$productionConfigurationModule" }
@@ -153,7 +156,7 @@ try {
     & $concurrentlyCommand -n api,client -c blue,cyan $apiCommand $clientCommand 2>&1 | Tee-Object -FilePath $runtimeOutputLog -Append
     $runtimeExit = $LASTEXITCODE
   } else {
-    foreach ($runtimeDependency in @($tsxCommand, $viteCommand, $processIsolationModule)) {
+    foreach ($runtimeDependency in @($tsxCommand, $viteCommand, $nodeCommand, $processIsolationModule, $productionOriginEntry, $productionDistIndex)) {
       if (-not (Test-Path -LiteralPath $runtimeDependency -PathType Leaf)) { throw "ANDALUCIA_RUNTIME_DEPENDENCY_MISSING:$runtimeDependency" }
     }
     Import-Module $processIsolationModule -Force
@@ -161,16 +164,23 @@ try {
     $apiErrorLog = "$runtimeOutputLog.api.err.log"
     $clientOutputLog = "$runtimeOutputLog.client.log"
     $clientErrorLog = "$runtimeOutputLog.client.err.log"
+    $originOutputLog = "$runtimeOutputLog.origin.log"
+    $originErrorLog = "$runtimeOutputLog.origin.err.log"
     # Start the database-free frontend first. If it cannot start, the canonical
     # backend is never opened. Once both launches succeed, each remains in its
     # own Windows console boundary and the supervisor observes without killing
     # either sibling.
     $clientRuntime = Start-AndaluciaIsolatedRuntimeProcess -Name client -FilePath $viteCommand -ArgumentList @('--host','127.0.0.1','--port','5173','--strictPort',$runtimeSourceRoot) -WorkingDirectory $runtimeSourceRoot -StandardOutputPath $clientOutputLog -StandardErrorPath $clientErrorLog
+    $env:ANDALUCIA_PRODUCTION_DIST = Join-Path $runtimeSourceRoot 'dist'
+    $env:ANDALUCIA_PRODUCTION_ORIGIN_PORT = '8080'
+    $env:ANDALUCIA_PRODUCTION_HOST = 'app.andaluciaops.com'
+    $env:API_PORT = '3001'
+    $originRuntime = Start-AndaluciaIsolatedRuntimeProcess -Name origin -FilePath $nodeCommand -ArgumentList @($productionOriginEntry) -WorkingDirectory $runtimeSourceRoot -StandardOutputPath $originOutputLog -StandardErrorPath $originErrorLog
     $apiRuntime = Start-AndaluciaIsolatedRuntimeProcess -Name api -FilePath $tsxCommand -ArgumentList @((Join-Path $runtimeSourceRoot 'server\index.ts')) -WorkingDirectory $runtimeSourceRoot -StandardOutputPath $apiOutputLog -StandardErrorPath $apiErrorLog
-    Write-StartupLog 'RUNTIME_COMPONENTS_STARTED' "apiPid=$($apiRuntime.Process.Id);clientPid=$($clientRuntime.Process.Id);consoleIsolation=separate"
+    Write-StartupLog 'RUNTIME_COMPONENTS_STARTED' "apiPid=$($apiRuntime.Process.Id);clientPid=$($clientRuntime.Process.Id);originPid=$($originRuntime.Process.Id);consoleIsolation=separate"
     $reportedExits = @{}
-    while (-not ($apiRuntime.Process.HasExited -and $clientRuntime.Process.HasExited)) {
-      foreach ($runtime in @($apiRuntime,$clientRuntime)) {
+    while (-not ($apiRuntime.Process.HasExited -and $clientRuntime.Process.HasExited -and $originRuntime.Process.HasExited)) {
+      foreach ($runtime in @($apiRuntime,$clientRuntime,$originRuntime)) {
         if ($runtime.Process.HasExited -and -not $reportedExits.ContainsKey($runtime.Name)) {
           $reportedExits[$runtime.Name] = $true
           Write-StartupLog 'RUNTIME_COMPONENT_EXITED' "component=$($runtime.Name);pid=$($runtime.Process.Id);exitCode=$($runtime.Process.ExitCode);siblingLeftRunning=true"
@@ -178,13 +188,13 @@ try {
       }
       Start-Sleep -Milliseconds 500
     }
-    foreach ($runtime in @($apiRuntime,$clientRuntime)) {
+    foreach ($runtime in @($apiRuntime,$clientRuntime,$originRuntime)) {
       if (-not $reportedExits.ContainsKey($runtime.Name)) {
         Write-StartupLog 'RUNTIME_COMPONENT_EXITED' "component=$($runtime.Name);pid=$($runtime.Process.Id);exitCode=$($runtime.Process.ExitCode);siblingLeftRunning=true"
       }
     }
-    $runtimeExit = if ($apiRuntime.Process.ExitCode -ne 0) { $apiRuntime.Process.ExitCode } else { $clientRuntime.Process.ExitCode }
-    foreach ($componentLog in @($apiOutputLog,$apiErrorLog,$clientOutputLog,$clientErrorLog)) {
+    $runtimeExit = if ($apiRuntime.Process.ExitCode -ne 0) { $apiRuntime.Process.ExitCode } elseif ($clientRuntime.Process.ExitCode -ne 0) { $clientRuntime.Process.ExitCode } else { $originRuntime.Process.ExitCode }
+    foreach ($componentLog in @($apiOutputLog,$apiErrorLog,$clientOutputLog,$clientErrorLog,$originOutputLog,$originErrorLog)) {
       if (Test-Path -LiteralPath $componentLog -PathType Leaf) {
         Add-Content -LiteralPath $runtimeOutputLog -Value ("--- {0} ---" -f $componentLog) -Encoding UTF8
         Get-Content -LiteralPath $componentLog -ErrorAction SilentlyContinue | Add-Content -LiteralPath $runtimeOutputLog -Encoding UTF8
