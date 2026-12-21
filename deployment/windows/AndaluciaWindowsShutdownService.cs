@@ -123,72 +123,65 @@ internal static class AndaluciaWindowsShutdownService
         string script = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "Watch-AndaluciaWindowsShutdown.ps1");
         if (!File.Exists(script)) throw new InvalidOperationException("SHUTDOWN_SERVICE_HANDSHAKE_SCRIPT_MISSING");
         if (!disposableSimulation && ComputeSha256(script) != handshakeSha256) throw new InvalidOperationException("SHUTDOWN_SERVICE_HANDSHAKE_INTEGRITY_MISMATCH");
-        var start = new ProcessStartInfo {
-            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
-            Arguments = BuildPowerShellArguments(script, disposableSimulation),
-            // LocalService receives traverse-only access on profile ancestors.
-            // Starting PowerShell in the canonical project root makes the
-            // FileSystem provider normalize that directory before the script
-            // runs, which requires read access and can fail during shutdown.
-            // The installed service directory is already an explicit RX trust
-            // boundary and the watcher receives the canonical root as a fully
-            // qualified argument, so no project working directory is needed.
-            WorkingDirectory = Path.GetDirectoryName(script),
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        using (Process process = Process.Start(start)) {
-            if (process == null) return 1;
-            var standardOutput = new StringBuilder();
-            var standardError = new StringBuilder();
-            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs) { if (eventArgs.Data != null) standardOutput.AppendLine(eventArgs.Data); };
-            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs) { if (eventArgs.Data != null) standardError.AppendLine(eventArgs.Data); };
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            if (!process.WaitForExit((timeoutSeconds + 5) * 1000)) {
-                try { process.Kill(); } catch { }
-                WriteServiceLog("HANDSHAKE_FAILED", "reason=timeout");
-                return 1;
-            }
-            process.WaitForExit();
-            if (process.ExitCode != 0) {
-                string detail = (standardError.ToString() + " " + standardOutput.ToString()).Trim();
-                if (detail.Length > 1000) detail = detail.Substring(0, 1000);
-                WriteServiceLog("HANDSHAKE_FAILED", "exitCode=" + process.ExitCode + ";detail=" + detail);
-                Console.Error.Write(detail);
-            }
-            return process.ExitCode;
+        ValidateSimulationStore(disposableSimulation);
+
+        string marker = Path.Combine(projectRoot, ".data", "postgres", "postmaster.pid");
+        if (!File.Exists(marker)) {
+            WriteServiceLog("HANDSHAKE_NO_OWNER", "databaseShutdownNotRequested=true");
+            return 0;
         }
+
+        string controlRoot = Path.Combine(projectRoot, ".backups", ".db2", "scheduler", "control");
+        string responseRoot = Path.Combine(controlRoot, "responses");
+        string signal = Path.Combine(controlRoot, "windows-shutdown.signal");
+        Directory.CreateDirectory(controlRoot);
+        Directory.CreateDirectory(responseRoot);
+        DateTime startedUtc = DateTime.UtcNow;
+        using (var stream = new FileStream(signal, FileMode.Create, FileAccess.Write, FileShare.Read))
+        using (var writer = new StreamWriter(stream, new UTF8Encoding(false))) {
+            writer.Write("ANDALUCIA_WINDOWS_SHUTDOWN");
+            writer.Flush();
+            stream.Flush(true);
+        }
+        WriteServiceLog("HANDSHAKE_SIGNAL_PUBLISHED", "delivery=SCM_DIRECT;latencyBoundary=service-process");
+
+        DateTime deadlineUtc = startedUtc.AddSeconds(timeoutSeconds);
+        while (DateTime.UtcNow < deadlineUtc) {
+            if (!File.Exists(marker) && HasFreshCompletedResponse(responseRoot, startedUtc)) {
+                WriteServiceLog("HANDSHAKE_ACKNOWLEDGED", "delivery=SCM_DIRECT");
+                return 0;
+            }
+            Thread.Sleep(100);
+        }
+        WriteServiceLog("HANDSHAKE_FAILED", "reason=acknowledgement-timeout;delivery=SCM_DIRECT");
+        return 1;
     }
 
-    private static string BuildPowerShellArguments(string script, bool disposableSimulation)
+    private static void ValidateSimulationStore(bool disposableSimulation)
     {
-        string executionPolicy = disposableSimulation ? "Bypass" : "RemoteSigned";
-        // Under application-control policy LocalService starts in
-        // ConstrainedLanguage, while the installed script in Program Files is
-        // trusted as FullLanguage. PowerShell -File imports the script into the
-        // caller and fails that language-mode boundary with DotSourceNotSupported.
-        // Invoke it as a separate command instead, exactly as PowerShell's
-        // diagnostic requires. Encode the command so paths never become native
-        // command-line syntax or injection surfaces.
-        string command = "& " + PowerShellLiteral(script) + " -ProjectRoot " + PowerShellLiteral(projectRoot) + " -TimeoutSeconds " + timeoutSeconds;
-        if (!disposableSimulation) {
-            command += " -PreshutdownOnce -ScmValidatedSourceSha " + PowerShellLiteral(expectedSha);
-        } else {
-            string trigger = Path.Combine(projectRoot, ".runtime", "shutdown-service-simulation.event");
-            Directory.CreateDirectory(Path.GetDirectoryName(trigger));
-            File.WriteAllText(trigger, "SCM_PRESHUTDOWN_SIMULATION");
-            command += " -SimulationEventPath " + PowerShellLiteral(trigger);
-        }
-        string encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
-        return "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy " + executionPolicy + " -EncodedCommand " + encodedCommand;
+        if (!disposableSimulation) return;
+        string identityPath = Path.Combine(projectRoot, ".data", "andalucia-store-identity.json");
+        string identity = File.Exists(identityPath) ? File.ReadAllText(identityPath) : "";
+        if (System.Text.RegularExpressions.Regex.IsMatch(identity, "\"role\"\\s*:\\s*\"canonical\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            throw new InvalidOperationException("SHUTDOWN_SERVICE_SIMULATION_CANONICAL_FORBIDDEN");
     }
 
-    private static string PowerShellLiteral(string value)
+    private static bool HasFreshCompletedResponse(string responseRoot, DateTime startedUtc)
     {
-        return "'" + (value ?? "").Replace("'", "''") + "'";
+        foreach (string path in Directory.GetFiles(responseRoot, "*.json")) {
+            try {
+                var info = new FileInfo(path);
+                if (info.LastWriteTimeUtc < startedUtc) continue;
+                string response = File.ReadAllText(path);
+                bool completed = System.Text.RegularExpressions.Regex.IsMatch(response, "\"state\"\\s*:\\s*\"completed\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                bool shutdownSource = System.Text.RegularExpressions.Regex.IsMatch(response, "\"source\"\\s*:\\s*\"windows_shutdown_signal\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (completed && shutdownSource) return true;
+            } catch (IOException) {
+                // A response may still be completing its durable write. Retry
+                // within the bounded SCM preshutdown window.
+            }
+        }
+        return false;
     }
 
     private static void ValidateSourceBinding()
