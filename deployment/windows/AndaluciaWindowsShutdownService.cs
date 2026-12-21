@@ -166,12 +166,29 @@ internal static class AndaluciaWindowsShutdownService
     private static string BuildPowerShellArguments(string script, bool disposableSimulation)
     {
         string executionPolicy = disposableSimulation ? "Bypass" : "RemoteSigned";
-        string common = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy " + executionPolicy + " -File \"" + script + "\" -ProjectRoot \"" + projectRoot + "\" -TimeoutSeconds " + timeoutSeconds;
-        if (!disposableSimulation) return common + " -PreshutdownOnce -ScmValidatedSourceSha " + expectedSha;
-        string trigger = Path.Combine(projectRoot, ".runtime", "shutdown-service-simulation.event");
-        Directory.CreateDirectory(Path.GetDirectoryName(trigger));
-        File.WriteAllText(trigger, "SCM_PRESHUTDOWN_SIMULATION");
-        return common + " -SimulationEventPath \"" + trigger + "\"";
+        // Under application-control policy LocalService starts in
+        // ConstrainedLanguage, while the installed script in Program Files is
+        // trusted as FullLanguage. PowerShell -File imports the script into the
+        // caller and fails that language-mode boundary with DotSourceNotSupported.
+        // Invoke it as a separate command instead, exactly as PowerShell's
+        // diagnostic requires. Encode the command so paths never become native
+        // command-line syntax or injection surfaces.
+        string command = "& " + PowerShellLiteral(script) + " -ProjectRoot " + PowerShellLiteral(projectRoot) + " -TimeoutSeconds " + timeoutSeconds;
+        if (!disposableSimulation) {
+            command += " -PreshutdownOnce -ScmValidatedSourceSha " + PowerShellLiteral(expectedSha);
+        } else {
+            string trigger = Path.Combine(projectRoot, ".runtime", "shutdown-service-simulation.event");
+            Directory.CreateDirectory(Path.GetDirectoryName(trigger));
+            File.WriteAllText(trigger, "SCM_PRESHUTDOWN_SIMULATION");
+            command += " -SimulationEventPath " + PowerShellLiteral(trigger);
+        }
+        string encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
+        return "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy " + executionPolicy + " -EncodedCommand " + encodedCommand;
+    }
+
+    private static string PowerShellLiteral(string value)
+    {
+        return "'" + (value ?? "").Replace("'", "''") + "'";
     }
 
     private static void ValidateSourceBinding()
