@@ -3,7 +3,7 @@ Set-StrictMode -Version Latest
 function Start-AndaluciaIsolatedRuntimeProcess {
   [CmdletBinding()]
   param(
-    [Parameter(Mandatory)][ValidateSet('api','client','fixture-api','fixture-client')][string]$Name,
+    [Parameter(Mandatory)][ValidateSet('api','client','origin','fixture-api','fixture-client')][string]$Name,
     [Parameter(Mandatory)][string]$FilePath,
     [Parameter(Mandatory)][string[]]$ArgumentList,
     [Parameter(Mandatory)][string]$WorkingDirectory,

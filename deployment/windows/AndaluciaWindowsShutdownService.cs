@@ -116,7 +116,10 @@ internal static class AndaluciaWindowsShutdownService
 
     private static int RunGuardedPreshutdown(bool disposableSimulation)
     {
-        if (!disposableSimulation) ValidateSourceBinding();
+        // Source identity is validated before this service reports ARMED.
+        // Re-running git.exe during SCM preshutdown is unreliable because
+        // Windows may already be stopping Git dependencies. The pinned service
+        // image and installed handshake hash remain the shutdown trust boundary.
         string script = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "Watch-AndaluciaWindowsShutdown.ps1");
         if (!File.Exists(script)) throw new InvalidOperationException("SHUTDOWN_SERVICE_HANDSHAKE_SCRIPT_MISSING");
         if (!disposableSimulation && ComputeSha256(script) != handshakeSha256) throw new InvalidOperationException("SHUTDOWN_SERVICE_HANDSHAKE_INTEGRITY_MISMATCH");
@@ -137,9 +140,18 @@ internal static class AndaluciaWindowsShutdownService
             process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs) { if (eventArgs.Data != null) standardError.AppendLine(eventArgs.Data); };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            if (!process.WaitForExit((timeoutSeconds + 5) * 1000)) { try { process.Kill(); } catch { } return 1; }
+            if (!process.WaitForExit((timeoutSeconds + 5) * 1000)) {
+                try { process.Kill(); } catch { }
+                WriteServiceLog("HANDSHAKE_FAILED", "reason=timeout");
+                return 1;
+            }
             process.WaitForExit();
-            if (process.ExitCode != 0) Console.Error.Write(standardError.ToString() + standardOutput.ToString());
+            if (process.ExitCode != 0) {
+                string detail = (standardError.ToString() + " " + standardOutput.ToString()).Trim();
+                if (detail.Length > 1000) detail = detail.Substring(0, 1000);
+                WriteServiceLog("HANDSHAKE_FAILED", "exitCode=" + process.ExitCode + ";detail=" + detail);
+                Console.Error.Write(detail);
+            }
             return process.ExitCode;
         }
     }
