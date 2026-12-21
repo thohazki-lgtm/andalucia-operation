@@ -207,6 +207,10 @@ while ($ancestor -and $ancestor.FullName -ne $profileRoot -and $ancestor.Parent)
   Grant-AndaluciaServiceAcl -Path $ancestor.FullName -Rights '(X)'
   $ancestor = $ancestor.Parent
 }
+# PowerShell's FileSystem provider must read the canonical root itself when it
+# resolves the absolute -ProjectRoot argument. Keep profile ancestors
+# traverse-only, but grant non-inheriting read/execute on this exact directory.
+Grant-AndaluciaServiceAcl -Path $root -Rights '(RX)'
 foreach ($path in @((Join-Path $root '.data'),$canonicalData,(Join-Path $root '.backups'),(Join-Path $root '.backups\.db2'),(Join-Path $root '.backups\.db2\scheduler'),(Join-Path $root '.runtime'))) { Grant-AndaluciaServiceAcl -Path $path -Rights '(RX)' }
 Grant-AndaluciaServiceAcl -Path $sourceRoot -Rights '(OI)(CI)(RX)'
 $gitMetadata = Join-Path $sourceRoot '.git'

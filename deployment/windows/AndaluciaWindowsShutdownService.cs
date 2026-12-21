@@ -126,7 +126,14 @@ internal static class AndaluciaWindowsShutdownService
         var start = new ProcessStartInfo {
             FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
             Arguments = BuildPowerShellArguments(script, disposableSimulation),
-            WorkingDirectory = projectRoot,
+            // LocalService receives traverse-only access on profile ancestors.
+            // Starting PowerShell in the canonical project root makes the
+            // FileSystem provider normalize that directory before the script
+            // runs, which requires read access and can fail during shutdown.
+            // The installed service directory is already an explicit RX trust
+            // boundary and the watcher receives the canonical root as a fully
+            // qualified argument, so no project working directory is needed.
+            WorkingDirectory = Path.GetDirectoryName(script),
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
