@@ -53,6 +53,8 @@ try {
   const [watcherText, serviceText, installerText, schedulerText] = await Promise.all([watcher, serviceSource, serviceInstaller, schedulerInstaller].map(path => readFile(path, 'utf8')))
   assert.doesNotMatch(watcherText, /Register-ObjectEvent|SystemEvents|SessionEnding/)
   assert.match(watcherText, /WINDOWS_SCM_PRESHUTDOWN/)
+  assert.doesNotMatch(watcherText, /Resolve-AndaluciaApprovedSource|\.\s+\$resolver/, 'SCM preshutdown must not dot-source a full-language resolver from ConstrainedLanguage')
+  assert.match(watcherText, /SHUTDOWN_WATCHER_SCM_PRESHUTDOWN_REQUIRED/)
   assert.doesNotMatch(watcherText, /Remove-Item[^\n]+postmaster|unlink[^\n]+postmaster/i)
   assert.match(serviceText, /ServiceControlPreshutdown\s*=\s*0xF/)
   assert.match(serviceText, /ServiceAcceptPreshutdown\s*=\s*0x100/)
@@ -237,7 +239,9 @@ try {
     const early = await pending
     const logPath = join(good.root, '.runtime', 'logs', 'windows-shutdown-watcher.jsonl')
     const log = existsSync(logPath) ? await readFile(logPath, 'utf8') : 'NO_WATCHER_LOG'
-    assert.fail(`SCM simulation did not emit the guarded backend shutdown signal (exit ${early.code}): ${early.err}${early.out}; ${log}`)
+    const serviceLogPath = join(good.root, '.runtime', 'logs', 'windows-shutdown-service.jsonl')
+    const serviceLog = existsSync(serviceLogPath) ? await readFile(serviceLogPath, 'utf8') : 'NO_SERVICE_LOG'
+    assert.fail(`SCM simulation did not emit the guarded backend shutdown signal (exit ${early.code}): ${early.err}${early.out}; ${log}; ${serviceLog}`)
   }
   await mkdir(good.responses, { recursive: true })
   await rm(good.marker)
@@ -263,6 +267,20 @@ try {
   assert.notEqual(wrongStoreResult.code, 0)
   assert.match(wrongStoreResult.err + wrongStoreResult.out, /SHUTDOWN_WATCHER_CANONICAL_IDENTITY_MISMATCH/)
   assert(existsSync(wrongStore.marker), 'wrong-store rejection must preserve ownership marker')
+
+  const constrained = await fixture('canonical')
+  await rm(constrained.marker)
+  const constrainedCommand = `
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    $ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'
+    & '${watcher.replaceAll("'", "''")}' -ProjectRoot '${constrained.root.replaceAll("'", "''")}' -PreshutdownOnce -ScmValidatedSourceSha '${'1'.repeat(40)}' -TimeoutSeconds 2
+  `
+  const constrainedResult = await exec('powershell.exe', ['-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(constrainedCommand, 'utf16le').toString('base64')], { timeout: 10000 })
+  assert.doesNotMatch(constrainedResult.stderr, /MethodInvocationNotSupportedInConstrainedLanguage|DotSourceNotSupported|SHUTDOWN_WATCHER_/)
+  const constrainedLog = await readFile(join(constrained.root, '.runtime', 'logs', 'windows-shutdown-watcher.jsonl'), 'utf8')
+  assert.match(constrainedLog, /SCM_VALIDATED_MAIN/)
+  assert.match(constrainedLog, /NO_OWNER/)
   console.log('Windows SCM preshutdown service security and disposable lifecycle tests passed.')
 } finally {
   await Promise.all(roots.map(root => rm(root, { recursive:true, force:true })))
