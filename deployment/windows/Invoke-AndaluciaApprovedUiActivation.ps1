@@ -21,6 +21,8 @@ $stopScript = Join-Path $sourceRoot 'deployment\windows\Stop-AndaluciaGuardedApp
 $runtimeTaskName = 'ANDALUCIA OPERATION - Guarded Application'
 $canonicalMarker = Join-Path $projectRoot '.data\postgres\postmaster.pid'
 $startupLog = Join-Path $projectRoot '.runtime\logs\guarded-startup.jsonl'
+$runtimeApprovalPath = Join-Path $projectRoot '.runtime\approved-runtime-source.json'
+$expectedRuntimeRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot '.runtime\live-main-source'))
 $controlScript = Join-Path $sourceRoot 'server\requested-backup-activation-control.ts'
 $tsxCommand = Join-Path $projectRoot 'node_modules\.bin\tsx.cmd'
 $schedulerInstaller = Join-Path $sourceRoot 'deployment\windows\Install-AndaluciaDatabaseScheduler.ps1'
@@ -70,6 +72,20 @@ for ($attempt = 0; $attempt -lt 60; $attempt++) {
 }
 if (-not $released) { throw 'GUARDED_SHUTDOWN_RELEASE_NOT_VERIFIED; marker and processes were left untouched.' }
 
+# The guarded launcher supervises the database-free production origin alongside
+# the API and Vite processes. The graceful stop releases the canonical owner
+# and frontend first; the origin can legitimately keep the scheduled task in
+# Running state after those protected components have exited. At this point the
+# database marker and every data-owning/frontend listener have been proven
+# absent, so stop only the approved scheduled-task remainder before installing
+# the new source. This avoids terminating any PID directly and prevents the
+# activation from deadlocking on an origin-only task instance.
+$runtimeTask = Get-ScheduledTask -TaskName $runtimeTaskName -ErrorAction Stop
+if ([string]$runtimeTask.State -eq 'Running') {
+    Stop-ScheduledTask -TaskName $runtimeTaskName -ErrorAction Stop
+    Write-Output 'ANDALUCIA_GUARDED_TASK_REMAINDER_STOP_REQUESTED'
+}
+
 $runtimeTaskReady = $false
 for ($attempt = 0; $attempt -lt 30; $attempt++) {
     $runtimeTask = Get-ScheduledTask -TaskName $runtimeTaskName -ErrorAction Stop
@@ -77,6 +93,32 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
     Start-Sleep -Seconds 1
 }
 if (-not $runtimeTaskReady) { throw 'GUARDED_RUNTIME_TASK_NOT_READY_AFTER_SHUTDOWN' }
+
+# Runtime process isolation intentionally detaches the stateless production
+# origin from the launcher console. Older installed launchers therefore leave
+# its 8080 listener alive even after the approved task becomes Ready. Bind that
+# one listener back to the exact approved runtime source and Node command line
+# before stopping it. Never target an ambiguous listener or a data owner.
+$originListeners = @(Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue)
+if ($originListeners.Count -gt 0) {
+    if ($originListeners.Count -ne 1) { throw 'GUARDED_PRODUCTION_ORIGIN_LISTENER_AMBIGUOUS' }
+    if (-not (Test-Path -LiteralPath $runtimeApprovalPath -PathType Leaf)) { throw 'GUARDED_PRODUCTION_ORIGIN_APPROVAL_MISSING' }
+    try { $runtimeApproval = Get-Content -LiteralPath $runtimeApprovalPath -Raw | ConvertFrom-Json } catch { throw 'GUARDED_PRODUCTION_ORIGIN_APPROVAL_INVALID' }
+    $approvedRuntimeRoot = try { [IO.Path]::GetFullPath([string]$runtimeApproval.sourceRoot) } catch { '' }
+    if ($runtimeApproval.version -ne 'andalucia-approved-runtime-source-v1' -or $approvedRuntimeRoot -ne $expectedRuntimeRoot -or [string]$runtimeApproval.approvedSha -ne [string]$preflight.runtimeSha) { throw 'GUARDED_PRODUCTION_ORIGIN_APPROVAL_INVALID' }
+    $originPid = [int]$originListeners[0].OwningProcess
+    $originProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$originPid" -ErrorAction Stop
+    $expectedOriginEntry = Join-Path $approvedRuntimeRoot 'deployment\windows\andalucia-production-origin.mjs'
+    if ([IO.Path]::GetFileName([string]$originProcess.ExecutablePath) -ne 'node.exe' -or [string]$originProcess.CommandLine -notlike "*$expectedOriginEntry*") { throw 'GUARDED_PRODUCTION_ORIGIN_PROCESS_IDENTITY_MISMATCH' }
+    Stop-Process -Id $originPid -ErrorAction Stop
+    $originReleased = $false
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        if (@(Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue).Count -eq 0) { $originReleased = $true; break }
+        Start-Sleep -Milliseconds 250
+    }
+    if (-not $originReleased) { throw 'GUARDED_PRODUCTION_ORIGIN_RELEASE_NOT_VERIFIED' }
+    Write-Output 'ANDALUCIA_GUARDED_PRODUCTION_ORIGIN_RELEASED'
+}
 
 if ($preflight.status -eq 'READY_STOPPED_RUNTIME') {
     if (-not $MaintenanceAuthorizationId -or -not (Test-Path -LiteralPath $controlScript -PathType Leaf) -or -not (Test-Path -LiteralPath $tsxCommand -PathType Leaf)) { throw 'STOPPED_RUNTIME_MAINTENANCE_AUTHORIZATION_REQUIRED' }
