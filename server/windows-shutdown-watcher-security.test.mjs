@@ -54,6 +54,8 @@ try {
   assert.doesNotMatch(watcherText, /Register-ObjectEvent|SystemEvents|SessionEnding/)
   assert.match(watcherText, /WINDOWS_SCM_PRESHUTDOWN/)
   assert.doesNotMatch(watcherText, /Resolve-AndaluciaApprovedSource|\.\s+\$resolver/, 'SCM preshutdown must not dot-source a full-language resolver from ConstrainedLanguage')
+  assert.match(watcherText, /Set-Content -LiteralPath \$signalPath/, 'restricted LocalService must write the fixed shutdown control path directly')
+  assert.doesNotMatch(watcherText, /Move-Item[^\n]+\$signalPath/, 'restricted LocalService must not depend on a provider rename to publish the shutdown signal')
   assert.match(watcherText, /SHUTDOWN_WATCHER_SCM_PRESHUTDOWN_REQUIRED/)
   assert.doesNotMatch(watcherText, /Remove-Item[^\n]+postmaster|unlink[^\n]+postmaster/i)
   assert.match(serviceText, /ServiceControlPreshutdown\s*=\s*0xF/)
