@@ -73,12 +73,19 @@ try {
 
   const activation = await readFile(resolve('deployment/windows/Invoke-AndaluciaApprovedUiActivation.ps1'), 'utf8')
   const preflight = activation.indexOf('$preflightOutput = & powershell.exe @preflightArguments')
+  const administratorGate = activation.indexOf('GUARDED_ACTIVATION_ADMINISTRATOR_REQUIRED_BEFORE_SHUTDOWN')
+  const requiredPathsGate = activation.indexOf('GUARDED_ACTIVATION_REQUIRED_PATH_MISSING_BEFORE_SHUTDOWN')
+  const taskGate = activation.indexOf('GUARDED_RUNTIME_TASK_NOT_READY_BEFORE_SHUTDOWN')
   const stop = activation.indexOf('& powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $stopScript')
   const start = activation.indexOf('Start-ScheduledTask -TaskName $runtimeTaskName')
   assert.ok(preflight > -1 && stop > preflight && start > stop, 'candidate preflight must finish before a healthy runtime can be stopped or replaced')
+  assert.ok(administratorGate > preflight && administratorGate < stop, 'administrator privilege must be proven before a healthy runtime is stopped')
+  assert.ok(requiredPathsGate > administratorGate && requiredPathsGate < stop, 'required activation files must be proven before a healthy runtime is stopped')
+  assert.ok(taskGate > requiredPathsGate && taskGate < stop, 'scheduled-task readiness must be proven before a healthy runtime is stopped')
+  assert.ok(activation.indexOf('STOPPED_RUNTIME_MAINTENANCE_AUTHORIZATION_REQUIRED_BEFORE_SHUTDOWN') < stop, 'stopped-runtime authorization availability must be proven before shutdown')
   assert.match(activation, /GUARDED_START_HEALTH_VERIFICATION_FAILED; guarded recovery authorization is required before any retry/)
 
-  console.log(JSON.stringify({ latestAttemptFatalSelected: true, durableHealthAcknowledgement: true, canonicalStoreHealthBinding: true, nativeRuntimeOutputCaptured: true, preflightBeforeShutdown: true, failedActivationRequiresGuardedRecovery: true, canonicalDatabaseTouched: false }, null, 2))
+  console.log(JSON.stringify({ latestAttemptFatalSelected: true, durableHealthAcknowledgement: true, canonicalStoreHealthBinding: true, nativeRuntimeOutputCaptured: true, preflightBeforeShutdown: true, administratorBeforeShutdown: true, requiredPathsBeforeShutdown: true, scheduledTaskBeforeShutdown: true, failedActivationRequiresGuardedRecovery: true, canonicalDatabaseTouched: false }, null, 2))
 } finally {
   await rm(fixture, { recursive: true, force: true })
 }
