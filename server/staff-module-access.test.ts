@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { accessibleApplicationPages, canAccessCustomizationCategory } from '../src/module-access.js'
+import { accessibleApplicationPages, canAccessCustomizationCategory, hasManagerConfigurationRole } from '../src/module-access.js'
 import type { AuthorizationPermissionKey, AuthorizationRoleKey } from '../src/domain.js'
 
 const pagesFor = (...permissionKeys: AuthorizationPermissionKey[]) => accessibleApplicationPages({ permissionKeys })
@@ -16,6 +16,9 @@ const employeeModulePermissions: AuthorizationPermissionKey[] = ['view_staff_das
 const employeePages = pagesForRole(['employee_self_service'], ...employeeModulePermissions)
 assert.deepEqual(employeePages, ['Dashboard', 'Staff Management', 'Duty Roster', 'Leave Planner', 'Training', 'Bookings', 'Guest Occasions', 'Incentives & Bill Tips', 'Maintenance', 'Reports', 'My Timesheet'])
 assert(!employeePages.includes('Customization Center'), 'Manager-equivalent operational permissions must never expose Customization Center to staff.')
+assert.equal(hasManagerConfigurationRole({ roleKeys: ['employee_self_service'], permissionKeys: employeeModulePermissions }), false)
+assert.equal(hasManagerConfigurationRole({ roleKeys: ['outlet_manager'], permissionKeys: ['view_own_timesheet'] }), true)
+assert.equal(hasManagerConfigurationRole({ isOwner: true, permissionKeys: ['view_own_timesheet'] }), true)
 
 assert.deepEqual(
   pagesFor('manage_training', 'manage_bookings', 'manage_guest_occasions', 'manage_chargeables', 'manage_maintenance'),
@@ -47,6 +50,8 @@ assert(!pagesFor(...dashboardPermissions.filter(permission => permission !== 'ma
 
 const appSource = await readFile('src/App.tsx', 'utf8')
 const stylesSource = await readFile('src/styles.css', 'utf8')
+assert.match(appSource, /const showEmployeeNavigation = !hasManagerConfigurationRole\(user\)/)
+assert.match(appSource, /showEmployeeNavigation \? \[\.\.\.navigation, \.\.\.employeeNavigation\] : navigation/)
 assert.match(appSource, /accessiblePageSet\.has\(page\)/, 'Rendered modules must be guarded independently of navigation visibility.')
 assert.match(appSource, /if \(!accessiblePageSet\.has\(destination\)\) return/, 'Direct navigation must reject unauthorized destinations.')
 assert.doesNotMatch(appSource, /employeeMode/, 'The old binary employee mode must not suppress valid multi-role authorization.')

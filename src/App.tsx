@@ -29,7 +29,7 @@ import { approvedDutyFinancialRule } from './duty-financial-policy'
 import { ActionButton, DateControl, IconAction, StatusPill, SvgIcon } from './action-system'
 import { BrandWordmark } from './brand'
 import { StaffHeaderMonthNavigation } from './staff-header-month-navigation'
-import { accessibleApplicationPages, canAccessCustomizationCategory, hasPermission } from './module-access'
+import { accessibleApplicationPages, canAccessCustomizationCategory, hasManagerConfigurationRole, hasPermission } from './module-access'
 import { EmployeeLeavePlannerSubmodule } from './staff-access'
 
 const navigation = [
@@ -102,7 +102,8 @@ function App() {
  const { user } = useAuth()
  const accessiblePages = useMemo(() => accessibleApplicationPages(user), [user.permissionKeys, user.roleKeys, user.isOwner])
  const accessiblePageSet = useMemo(() => new Set<string>(accessiblePages), [accessiblePages])
- const visibleNavigation = useMemo(() => [...navigation, ...employeeNavigation].filter(item => accessiblePageSet.has(item.label)), [accessiblePageSet])
+ const showEmployeeNavigation = !hasManagerConfigurationRole(user)
+ const visibleNavigation = useMemo(() => (showEmployeeNavigation ? [...navigation, ...employeeNavigation] : navigation).filter(item => accessiblePageSet.has(item.label)), [accessiblePageSet, showEmployeeNavigation])
  const initialPage = visibleNavigation[0]?.label || 'My Timesheet'
  const employeeSafeAccess = hasPermission(user, 'view_staff_dashboard') && !hasPermission(user, 'manage_staff')
  const canLoadStaff = hasPermission(user, 'manage_staff') || hasPermission(user, 'view_staff_directory')
