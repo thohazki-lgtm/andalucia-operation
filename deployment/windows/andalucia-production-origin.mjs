@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, request as requestBackend } from 'node:http'
 import { isIP } from 'node:net'
 import { extname, join, normalize, resolve, sep } from 'node:path'
@@ -92,4 +92,32 @@ const server = createServer((request, response) => {
 
 server.listen(port, '127.0.0.1', () => console.log(`ANDALUCIA_PRODUCTION_ORIGIN_READY http://127.0.0.1:${port}`))
 
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(() => process.exit(0)))
+function stopOrigin() {
+  server.close(() => process.exit(0))
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stopOrigin)
+
+const projectRoot = process.env.ANDALUCIA_CANONICAL_PROJECT_ROOT?.trim()
+if (projectRoot) {
+  const startedAt = Date.now()
+  const shutdownRequest = join(projectRoot, '.runtime', 'frontend-shutdown.request')
+  const responses = join(projectRoot, '.backups', '.db2', 'scheduler', 'control', 'responses')
+  // Let the guarded task finish after a verified backend shutdown. The
+  // frontend request alone can also be used for frontend-only operations.
+  const timer = setInterval(() => {
+    try {
+      const id = readFileSync(shutdownRequest, 'utf8').trim()
+      if (!/^[0-9a-f]{32}$/i.test(id)) return
+      const response = JSON.parse(readFileSync(join(responses, `${id}.json`), 'utf8'))
+      const completedAt = Date.parse(response.completedAt)
+      if (response.requestId !== id || response.state !== 'completed' ||
+          !Number.isFinite(completedAt) || completedAt < startedAt || completedAt > Date.now() ||
+          existsSync(join(projectRoot, '.data', 'postgres', 'postmaster.pid'))) return
+    } catch { return }
+    clearInterval(timer)
+    stopOrigin()
+  }, 250)
+  timer.unref()
+  server.once('close', () => clearInterval(timer))
+}

@@ -23,6 +23,8 @@ $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
 $logPath = Join-Path $logRoot ("windows-{0}-{1}.log" -f $Job.ToLowerInvariant(), $stamp)
 $runningBefore = $false
 $restartResult = 'NOT_REQUIRED'
+$jobMutex = $null
+$ownsJobMutex = $false
 
 function Write-JobLog([string]$Message) {
   $line = "{0} {1}" -f [DateTime]::UtcNow.ToString('o'), $Message
@@ -61,7 +63,12 @@ function Test-ApplicationReadyOnce {
   if (-not (Test-LocalPort 3001) -or (-not (Test-LocalPort 5173) -and -not (Test-LocalPort 5174))) { return $false }
   $healthBody = Invoke-LocalHttpGet 'http://127.0.0.1:3001/api/health'
   try { $health = $healthBody | ConvertFrom-Json } catch { return $false }
-  if (-not $health.ok -or $health.database.status -ne 'HEALTHY' -or $health.database.recoveryRequired) { return $false }
+  if (-not $health.ok -or $health.application.sha -ne $sourceSha -or
+      $health.database.storeId -ne 'andalucia-canonical-live' -or $health.database.migrationVersion -ne '028' -or
+      $health.database.status -notin @('HEALTHY','BACKUP_RECOMMENDED') -or
+      $health.database.recoveryRequired -or $health.database.migrationRequired) { return $false }
+  try { $originHealth = (Invoke-LocalHttpGet 'http://127.0.0.1:8080/api/health') | ConvertFrom-Json } catch { return $false }
+  if (-not $originHealth.ok -or $originHealth.application.sha -ne $sourceSha) { return $false }
   $frontendBase = if (Test-LocalPort 5173) { 'http://localhost:5173' } else { 'http://localhost:5174' }
   $indexBody = Invoke-LocalHttpGet "$frontendBase/"
   $mainBody = Invoke-LocalHttpGet "$frontendBase/src/main.tsx"
@@ -90,6 +97,7 @@ function Start-GuardedApplicationIfRequired {
       Start-Sleep -Milliseconds 500
     } while ([DateTime]::UtcNow -lt $taskDeadline)
     if ($runtimeTaskState -ne 'Ready') { throw 'ANDALUCIA_GUARDED_RUNTIME_TASK_STOP_TIMEOUT' }
+    if (-not (Wait-PortsClosed 1) -or (Test-Path -LiteralPath (Join-Path $canonicalData 'postmaster.pid'))) { throw 'ANDALUCIA_GUARDED_RESTART_OWNERSHIP_NOT_RELEASED' }
     $script:restartResult = 'STARTING'
     Start-ScheduledTask -TaskName $runtimeTask
     if (-not (Wait-ApplicationReady 120)) { throw 'ANDALUCIA_GUARDED_RESTART_FAILED' }
@@ -118,6 +126,19 @@ try {
   $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
   if ($identity.role -ne 'canonical' -or [string]$identity.storeId -ne 'andalucia-canonical-live' -or [IO.Path]::GetFullPath([string]$identity.databaseDirectory) -ne $canonicalData) { throw 'ANDALUCIA_CANONICAL_IDENTITY_MISMATCH' }
   if ($sourceRoot.StartsWith("$canonicalData\", [StringComparison]::OrdinalIgnoreCase) -or $sourceRoot.StartsWith("$backupRoot\", [StringComparison]::OrdinalIgnoreCase) -or $canonicalData.StartsWith("$sourceRoot\", [StringComparison]::OrdinalIgnoreCase) -or $backupRoot.StartsWith("$sourceRoot\", [StringComparison]::OrdinalIgnoreCase)) { throw 'BACKUP_SOURCE_DATA_ROOT_OVERLAP' }
+
+  # The Node lease begins after the guarded stop. Both Windows jobs also
+  # need to coordinate before the stop and through application recovery.
+  $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
+  try { $storeHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($canonicalData.ToUpperInvariant()))).Replace('-', '') }
+  finally { $hashAlgorithm.Dispose() }
+  $jobMutex = [Threading.Mutex]::new($false, "Global\AndaluciaDatabaseMaintenance-$storeHash")
+  try { $ownsJobMutex = $jobMutex.WaitOne(0) }
+  catch [Threading.AbandonedMutexException] {
+    $ownsJobMutex = $true
+    throw 'ANDALUCIA_DATABASE_MAINTENANCE_ABANDONED_REQUIRES_REVIEW'
+  }
+  if (-not $ownsJobMutex) { throw 'ANDALUCIA_DATABASE_MAINTENANCE_ALREADY_RUNNING' }
 
   Set-Location -LiteralPath $sourceRoot
   $env:PATH = "$(Join-Path $projectRoot 'node_modules\.bin');$env:PATH"
@@ -166,7 +187,7 @@ try {
 } catch {
   $failure = $_.Exception.Message.Replace("`r", ' ').Replace("`n", ' ')
   Write-JobLog "task=$Job state=FAILED classification=$failure restartResult=$restartResult exitCode=1"
-  if ($Job -eq 'DailyBackup' -and $runningBefore -and -not (Test-ApplicationReadyOnce)) {
+  if ($Job -eq 'DailyBackup' -and $runningBefore -and $restartResult -eq 'NOT_REQUIRED' -and -not (Test-ApplicationReadyOnce)) {
     try { Start-GuardedApplicationIfRequired } catch { Write-JobLog "restartResult=FAILED classification=$($_.Exception.Message)" }
   }
   Write-MachineEvent 'FAILED' $failure 1
@@ -175,4 +196,8 @@ try {
 } finally {
   Remove-Item Env:\ANDALUCIA_CONFIRM_LIVE_STORE_EXCLUSIVE -ErrorAction SilentlyContinue
   Remove-Item Env:\ANDALUCIA_CANONICAL_PROJECT_ROOT -ErrorAction SilentlyContinue
+  if ($jobMutex) {
+    try { if ($ownsJobMutex) { $jobMutex.ReleaseMutex() } }
+    finally { $jobMutex.Dispose() }
+  }
 }

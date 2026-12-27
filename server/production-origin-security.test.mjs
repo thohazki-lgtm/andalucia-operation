@@ -4,12 +4,21 @@ import { createServer, request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 
 const fixture = await mkdtemp(join(tmpdir(), 'andalucia-production-origin-'))
 const dist = join(fixture, 'dist')
 await mkdir(join(dist, 'assets'), { recursive: true })
 await writeFile(join(dist, 'index.html'), '<!doctype html><title>Andalucia production</title>')
 await writeFile(join(dist, 'assets', 'app.js'), 'globalThis.productionAsset=true')
+const requestFile = join(fixture, '.runtime', 'frontend-shutdown.request')
+const responseDir = join(fixture, '.backups', '.db2', 'scheduler', 'control', 'responses')
+const requestId = 'ab'.repeat(16)
+await mkdir(join(fixture, '.runtime'), { recursive: true })
+await mkdir(responseDir, { recursive: true })
+await writeFile(requestFile, requestId)
+const responseFile = join(responseDir, `${requestId}.json`)
+await writeFile(responseFile, JSON.stringify({ requestId, state: 'completed', completedAt: new Date(0).toISOString() }))
 
 const listen = server => new Promise(resolveListen => server.listen(0, '127.0.0.1', () => resolveListen(server.address().port)))
 const backend = createServer((request, response) => {
@@ -31,6 +40,7 @@ const child = spawn(process.execPath, ['deployment/windows/andalucia-production-
   cwd: resolve('.'),
   env: {
     ...process.env,
+    ANDALUCIA_CANONICAL_PROJECT_ROOT: fixture,
     ANDALUCIA_PRODUCTION_DIST: dist,
     ANDALUCIA_PRODUCTION_ORIGIN_PORT: String(originPort),
     ANDALUCIA_PRODUCTION_HOST: 'app.andaluciaops.com',
@@ -105,6 +115,21 @@ try {
     forwardedProto: 'http',
     forwardedFor: '127.0.0.1'
   })
+
+  const healthDeadline = AbortSignal.timeout(5_000)
+  // A stale response from an earlier process must not stop a new origin.
+  await new Promise(resolveWait => setTimeout(resolveWait, 400))
+  assert.equal((await requestOrigin('/api/health')).status, 200)
+  const markerDir = join(fixture, '.data', 'postgres')
+  await mkdir(markerDir, { recursive: true })
+  const marker = join(markerDir, 'postmaster.pid')
+  await writeFile(marker, 'disposable owner')
+  await writeFile(responseFile, JSON.stringify({ requestId, state: 'completed', completedAt: new Date().toISOString() }))
+  await new Promise(resolveWait => setTimeout(resolveWait, 400))
+  assert.equal((await requestOrigin('/api/health')).status, 200)
+  const exited = once(child, 'exit', { signal: healthDeadline })
+  await rm(marker)
+  assert.deepEqual(await exited, [0, null])
 } finally {
   child.kill('SIGTERM')
   backend.close()

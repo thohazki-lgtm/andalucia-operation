@@ -111,6 +111,9 @@ foreach ($path in @($runtimeScript,$runtimeJobScript,$runtimeShutdownServiceInst
 
 $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
 $commonSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+# A successful daily backup already rehearses its restore. Only the daily
+# backup should catch up after downtime, when both schedules could be overdue.
+$rehearsalSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 $runtimeSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd -DisallowHardTerminate -ExecutionTimeLimit ([TimeSpan]::Zero)
 $powerShell = Join-Path $PSHOME 'powershell.exe'
 $commandPrompt = Join-Path $env:SystemRoot 'System32\cmd.exe'
@@ -124,7 +127,7 @@ $runtimeTrigger.Delay = 'PT45S'
 
 Register-ScheduledTask -TaskName $runtimeName -Action $runtimeAction -Trigger $runtimeTrigger -Principal $principal -Settings $runtimeSettings -Description 'Guarded ANDALUCÍA OPERATION runtime started after Windows logon and used to restore the pre-backup running state.' -Force | Out-Null
 Register-ScheduledTask -TaskName $dailyName -Action $dailyAction -Trigger $dailyTrigger -Principal $principal -Settings $commonSettings -Description 'Creates an offline DB-2 verified DAILY backup and applies protected seven-generation retention.' -Force | Out-Null
-Register-ScheduledTask -TaskName $rehearsalName -Action $rehearsalAction -Trigger $rehearsalTrigger -Principal $principal -Settings $commonSettings -Description 'Runs the DB-2 restore rehearsal against the latest suitable verified backup without promotion.' -Force | Out-Null
+Register-ScheduledTask -TaskName $rehearsalName -Action $rehearsalAction -Trigger $rehearsalTrigger -Principal $principal -Settings $rehearsalSettings -Description 'Runs the DB-2 restore rehearsal against the latest suitable verified backup without promotion.' -Force | Out-Null
 Set-RuntimeTaskHardTerminateProtection
 Assert-RuntimeTaskSafety
 & $runtimeShutdownServiceInstaller -SourceRoot $runtimeSourceRoot -CanonicalProjectRoot $projectRoot
